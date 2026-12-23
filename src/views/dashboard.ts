@@ -8,6 +8,7 @@
 import { html } from '../utils/html';
 import { ASSET_VERSION } from '../utils/constants';
 import { LOGO_DATA_URI } from '../utils/logo';
+import { PIXEL_RULES_CLIENT } from '../utils/pixelIds';
 
 export function dashboardHtml(csrfToken: string, nonce: string): string {
   return `<!DOCTYPE html>
@@ -71,6 +72,7 @@ export function dashboardHtml(csrfToken: string, nonce: string): string {
             <a href="#manual-integration" class="nav-submenu-link" data-page="manual-integration">Manual Integration</a>
           </div>
           <a href="#domains" class="nav-link" data-page="domains">Domains</a>
+          <a href="#pixels" class="nav-link" data-page="pixels">Pixels</a>
           <div class="nav-link" id="settings-nav-link" data-page="settings">
             <span>Settings</span>
             <span class="nav-link-toggle">▶</span>
@@ -552,9 +554,9 @@ export function dashboardHtml(csrfToken: string, nonce: string): string {
         
         <!-- API Key Selection Modal -->
         <div id="api-key-selection-modal" class="modal">
-          <div class="modal-content" style="max-width: 800px;">
-            <span class="close" id="close-api-key-modal">&times;</span>
-            <h2>Select API Key</h2>
+          <div class="modal-content" style="max-width: 800px;" role="dialog" aria-modal="true" aria-labelledby="api-key-selection-modal-title">
+            <button type="button" class="close" id="close-api-key-modal" aria-label="Close" style="background:none;border:none;padding:0;">&times;</button>
+            <h2 id="api-key-selection-modal-title">Select API Key</h2>
             <div style="margin-bottom: 1rem;">
               <input type="text" id="api-key-search" placeholder="Search API keys..." style="width: 100%; padding: 0.5rem; border: 1px solid var(--border-color); border-radius: 4px;">
             </div>
@@ -581,6 +583,16 @@ export function dashboardHtml(csrfToken: string, nonce: string): string {
           </div>
         </div>
         
+        <div id="pixels-page" class="page">
+          <div class="page-header" style="display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 1.5rem;">
+            <div>
+              <h1 style="margin: 0;">Pixels</h1>
+              <small style="color: var(--secondary-color);">Retargeting pixels saved for the selected domain. Tick them on links, or mark one as default to pre-select it on new links.</small>
+            </div>
+            <button id="add-pixel-btn" class="btn btn-primary" type="button">+ Add pixel</button>
+          </div>
+          <div id="pixels-list" style="background: var(--card-bg); padding: 1.5rem; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); overflow-x: auto;"></div>
+        </div>
         <div id="tags-page" class="page">
           <div class="page-header" style="display: flex; align-items: center; justify-content: flex-start; gap: 1rem; margin-bottom: 1.5rem;">
             <button id="back-to-links-from-tags" class="btn btn-secondary" style="padding: 0.5rem 1rem;">← Back to Dashboard</button>
@@ -816,9 +828,9 @@ export function dashboardHtml(csrfToken: string, nonce: string): string {
     </div>
   </div>
   <div id="create-link-modal" class="modal">
-    <div class="modal-content">
-      <span class="close">&times;</span>
-      <h2>Create Link</h2>
+    <div class="modal-content" role="dialog" aria-modal="true" aria-labelledby="create-link-modal-title">
+      <button type="button" class="close" aria-label="Close" style="background:none;border:none;padding:0;">&times;</button>
+      <h2 id="create-link-modal-title">Create Link</h2>
       <form id="create-link-form">
         <div class="form-group">
           <label for="link-domain">Domain</label>
@@ -877,7 +889,7 @@ export function dashboardHtml(csrfToken: string, nonce: string): string {
         
         <!-- Geo Redirects Section -->
         <div class="form-group">
-          <label>
+          <label class="checkbox-label">
             <input type="checkbox" id="geo-redirect-enabled">
             Enable Country-Specific Redirects
           </label>
@@ -899,7 +911,7 @@ export function dashboardHtml(csrfToken: string, nonce: string): string {
 
         <!-- Device Redirects Section -->
         <div class="form-group">
-          <label>
+          <label class="checkbox-label">
             <input type="checkbox" id="device-redirect-enabled">
             Enable Device-Specific Redirects
           </label>
@@ -928,7 +940,7 @@ export function dashboardHtml(csrfToken: string, nonce: string): string {
 
         <!-- City Redirects Section -->
         <div class="form-group">
-          <label>
+          <label class="checkbox-label">
             <input type="checkbox" id="city-redirect-enabled">
             Enable City-Specific Redirects
           </label>
@@ -958,7 +970,7 @@ export function dashboardHtml(csrfToken: string, nonce: string): string {
 
         <!-- OS Redirects Section -->
         <div class="form-group">
-          <label>
+          <label class="checkbox-label">
             <input type="checkbox" id="os-redirect-enabled">
             Enable OS-Specific Redirects
           </label>
@@ -981,14 +993,105 @@ export function dashboardHtml(csrfToken: string, nonce: string): string {
           </div>
         </div>
 
+        <!-- Social Media Meta (Open Graph) Section -->
+        <div class="form-group">
+          <label class="checkbox-label">
+            <input type="checkbox" id="og-meta-enabled">
+            Customize Social Media Preview (Open Graph)
+          </label>
+          <small style="display: block; margin-top: 0.25rem; color: var(--secondary-color);">
+            Control the title, description, and image shown when this link is shared on social media. Crawlers see a preview; visitors are redirected normally.
+          </small>
+        </div>
+        <div id="og-meta-section" style="display: none; margin-top: 1rem; background: var(--bg-color); padding: 1rem; border-radius: 4px;">
+          <div class="form-group">
+            <button type="button" id="og-fetch-btn" class="btn btn-secondary">Fetch from destination URL</button>
+            <small style="display: block; margin-top: 0.25rem; color: var(--secondary-color);">
+              Pulls Open Graph tags from the destination URL above. Only fills blank fields — your edits are kept.
+            </small>
+          </div>
+          <div class="form-group">
+            <label for="og-title">OG Title</label>
+            <input type="text" id="og-title" maxlength="255" placeholder="My amazing page">
+          </div>
+          <div class="form-group">
+            <label for="og-description">OG Description</label>
+            <textarea id="og-description" maxlength="500" placeholder="A short description for the preview"></textarea>
+          </div>
+          <div class="form-group">
+            <label for="og-image">OG Image URL</label>
+            <input type="url" id="og-image" placeholder="https://example.com/preview.png">
+          </div>
+          <div class="form-group">
+            <label for="og-type">OG Type</label>
+            <select id="og-type">
+              <option value="website">website</option>
+              <option value="article">article</option>
+              <option value="product">product</option>
+              <option value="video.other">video</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="og-twitter-card">Twitter Card</label>
+            <select id="og-twitter-card">
+              <option value="summary_large_image">summary_large_image</option>
+              <option value="summary">summary</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Retargeting Pixels (from the domain's pixel library) -->
+        <div class="form-group">
+          <label>Retargeting Pixels</label>
+          <small style="display: block; margin-top: 0.25rem; color: var(--secondary-color);">
+            Tick pixels saved for this link's domain (max 5). Visitors briefly see a redirect page while the pixels load; crawlers are redirected directly. Manage them on the <a href="#pixels" target="_blank" rel="noopener">Pixels page</a>.
+          </small>
+          <small id="pixel-redirect-warning" style="display: block; margin-top: 0.25rem; color: var(--secondary-color);">
+            Tip: use a 302/307 redirect for links you add pixels to. Browsers cache 301/308 redirects for a long time, so people who already opened a permanent link may skip the pixel page.
+          </small>
+          <small id="pixel-origin-warning" style="display: block; margin-top: 0.25rem; color: var(--secondary-color);">
+            Pixel scripts are third-party code that run on your short-link domain. For best isolation, serve short links from a separate domain than this dashboard.
+          </small>
+          <div id="link-pixel-picker" style="margin-top: 0.5rem; background: var(--bg-color); padding: 0.75rem 1rem; border-radius: 4px;"></div>
+          <small id="link-pixel-count" style="display: block; margin-top: 0.25rem; color: var(--secondary-color);"></small>
+        </div>
+
         <button type="submit" id="submit-link-btn" class="btn btn-primary">Create Link</button>
       </form>
     </div>
   </div>
 
+  <div id="pixel-modal" class="modal">
+    <div class="modal-content" style="max-width: 520px;" role="dialog" aria-modal="true" aria-labelledby="pixel-modal-title">
+      <button type="button" class="close" id="close-pixel-modal" aria-label="Close" style="background:none;border:none;padding:0;">&times;</button>
+      <h2 id="pixel-modal-title">Add pixel</h2>
+      <form id="pixel-form">
+        <input type="hidden" id="pixel-form-id">
+        <div class="form-group">
+          <label for="pixel-form-name">Name</label>
+          <input type="text" id="pixel-form-name" maxlength="100" placeholder="Main Meta pixel" required>
+        </div>
+        <div class="form-group">
+          <label for="pixel-form-type">Platform</label>
+          <select id="pixel-form-type"></select>
+        </div>
+        <div class="form-group">
+          <label for="pixel-form-pixel-id">Pixel / tag ID</label>
+          <input type="text" id="pixel-form-pixel-id" maxlength="64" required>
+          <small id="pixel-form-hint" style="display: block; margin-top: 0.25rem; color: var(--secondary-color);"></small>
+          <small id="pixel-form-error" style="display: none; margin-top: 0.25rem; color: #dc3545;"></small>
+        </div>
+        <div class="form-group">
+          <label class="checkbox-label"><input type="checkbox" id="pixel-form-default"> Default for new links in this domain</label>
+        </div>
+        <button type="submit" class="btn btn-primary">Save</button>
+      </form>
+    </div>
+  </div>
+
   <div id="api-key-modal" class="modal">
-    <div class="modal-content" style="max-width: 600px;">
-      <span class="close">&times;</span>
+    <div class="modal-content" style="max-width: 600px;" role="dialog" aria-modal="true" aria-labelledby="api-key-modal-title">
+      <button type="button" class="close" aria-label="Close" style="background:none;border:none;padding:0;">&times;</button>
       <h2 id="api-key-modal-title">Create API Key</h2>
       <form id="api-key-form">
         <div class="form-group">
@@ -1003,7 +1106,7 @@ export function dashboardHtml(csrfToken: string, nonce: string): string {
           <small style="display: block; margin-top: 0.25rem; color: var(--secondary-color);">Select one or more domains. If none selected, all domains are allowed.</small>
         </div>
         <div class="form-group">
-          <label>
+          <label class="checkbox-label">
             <input type="checkbox" id="api-key-allow-all-ips" checked>
             Allow All IP Addresses
           </label>
@@ -1014,7 +1117,7 @@ export function dashboardHtml(csrfToken: string, nonce: string): string {
           <small style="display: block; margin-top: 0.25rem; color: var(--secondary-color);">Enter one IP address per line. Supports both IPv4 and IPv6 addresses.</small>
         </div>
         <div class="form-group">
-          <label>
+          <label class="checkbox-label">
             <input type="checkbox" id="api-key-never-expire" checked>
             Never Expire
           </label>
@@ -1036,9 +1139,9 @@ export function dashboardHtml(csrfToken: string, nonce: string): string {
     </div>
   </div>
   <div id="import-csv-modal" class="modal">
-    <div class="modal-content" style="max-width: 800px;">
-      <span class="close">&times;</span>
-      <h2>Import Links from CSV</h2>
+    <div class="modal-content" style="max-width: 800px;" role="dialog" aria-modal="true" aria-labelledby="import-csv-modal-title">
+      <button type="button" class="close" aria-label="Close" style="background:none;border:none;padding:0;">&times;</button>
+      <h2 id="import-csv-modal-title">Import Links from CSV</h2>
       <div id="import-csv-form">
         <div class="form-group">
           <label for="csv-file">CSV/TSV File</label>
@@ -1065,6 +1168,15 @@ export function dashboardHtml(csrfToken: string, nonce: string): string {
           </select>
           <small style="display: block; margin-top: 0.25rem; color: var(--secondary-color);">Only one domain per CSV file</small>
         </div>
+        <div class="form-group">
+          <label for="import-on-existing">If a slug already exists</label>
+          <select id="import-on-existing">
+            <option value="skip" selected>Skip the row</option>
+            <option value="error">Report an error</option>
+            <option value="update">Update the existing link</option>
+          </select>
+          <small style="display: block; margin-top: 0.25rem; color: var(--secondary-color);">Blank cells leave a field unchanged.</small>
+        </div>
         <div id="csv-preview-section" style="display: none; margin-top: 1.5rem;">
           <h3 style="margin-bottom: 1rem;">Column Mapping</h3>
           <div style="background: var(--bg-color); padding: 1rem; border-radius: 4px; margin-bottom: 1rem;">
@@ -1087,8 +1199,8 @@ export function dashboardHtml(csrfToken: string, nonce: string): string {
 
   <!-- Import Progress Modal -->
   <div id="import-progress-modal" class="modal">
-    <div class="modal-content" style="max-width: 600px;">
-      <h2>Import Progress</h2>
+    <div class="modal-content" style="max-width: 600px;" role="dialog" aria-modal="true" aria-labelledby="import-progress-modal-title">
+      <h2 id="import-progress-modal-title">Import Progress</h2>
       <div class="progress-container">
         <div id="progress-bar" class="progress-bar" style="width: 0%;"></div>
         <span id="progress-percent" class="progress-percent">0%</span>
@@ -1099,10 +1211,16 @@ export function dashboardHtml(csrfToken: string, nonce: string): string {
       <div id="import-summary" class="import-summary" style="display: none;">
         <div class="summary-stats">
           <div class="stat-success">
-            ✓ <span id="success-count">0</span> succeeded
+            ✓ <span id="created-count">0</span> created
+          </div>
+          <div class="stat-success">
+            ↻ <span id="updated-count">0</span> updated
+          </div>
+          <div class="stat-skipped">
+            ↷ <span id="skipped-count">0</span> skipped
           </div>
           <div class="stat-error">
-            ✗ <span id="error-count">0</span> failed
+            ✗ <span id="error-count">0</span> errors
           </div>
         </div>
         
@@ -1125,8 +1243,8 @@ export function dashboardHtml(csrfToken: string, nonce: string): string {
 
   <!-- Add Domain Modal -->
   <div id="add-domain-modal" class="modal">
-    <div class="modal-content">
-      <span class="close">&times;</span>
+    <div class="modal-content" role="dialog" aria-modal="true" aria-labelledby="domain-modal-title">
+      <button type="button" class="close" aria-label="Close" style="background:none;border:none;padding:0;">&times;</button>
       <h2 id="domain-modal-title">Add Domain</h2>
       <form id="add-domain-form">
         <div class="form-group">
@@ -1589,6 +1707,7 @@ export function dashboardHtml(csrfToken: string, nonce: string): string {
           loadAllTagsForFilter(); // Load all tags for filter dropdown
         }
         else if (pageName === 'domains') loadDomains();
+        else if (pageName === 'pixels') loadPixelsPage();
         else if (pageName === 'integrations') {
           loadApiKeys();
         }
@@ -1696,25 +1815,14 @@ export function dashboardHtml(csrfToken: string, nonce: string): string {
     function showTableLoading(tableId, colspan = 7) {
       const tbody = document.getElementById(tableId);
       if (!tbody) return;
-      tbody.innerHTML = 
+      // Reuse the global .loading-spinner class + global @keyframes spin
+      // (defined in dashboard styles) instead of re-injecting a <style> block on
+      // every call. Inline sizing keeps the larger, centered table-loading look.
+      tbody.innerHTML =
         '<tr>' +
           '<td colspan="' + colspan + '" style="text-align: center; padding: 2rem;">' +
-            '<div style="' +
-              'border: 3px solid var(--border-color);' +
-              'border-top: 3px solid #3498db;' +
-              'border-radius: 50%;' +
-              'width: 40px;' +
-              'height: 40px;' +
-              'animation: spin 1s linear infinite;' +
-              'margin: 0 auto 1rem;' +
-            '"></div>' +
+            '<div class="loading-spinner" style="width: 40px; height: 40px; margin: 0 auto 1rem;"></div>' +
             '<div>Loading...</div>' +
-            '<style>' +
-              '@keyframes spin {' +
-                '0% { transform: rotate(0deg); }' +
-                '100% { transform: rotate(360deg); }' +
-              '}' +
-            '</style>' +
           '</td>' +
         '</tr>';
     }
@@ -1803,7 +1911,7 @@ export function dashboardHtml(csrfToken: string, nonce: string): string {
                 '\u003cbutton class=\"btn btn-sm\" data-action=\"edit\" data-link-id=\"' + linkIdEscaped + '\" style=\"margin-right: 0.5rem;\"\u003eEdit\u003c/button\u003e' +
                 '\u003cbutton class=\"btn btn-sm btn-secondary\" data-action=\"qr\" data-link-id=\"' + linkIdEscaped + '\" data-domain=\"' + escapeAttr(link.domain_name || '') + '\" data-slug=\"' + escapeAttr(link.slug || '') + '\" data-route=\"' + escapeAttr(route) + '\" style=\"margin-right: 0.5rem;\"\u003e📱 QR\u003c/button\u003e' +
                 '\u003cbutton class=\"btn btn-sm btn-secondary\" data-action=\"analytics\" data-link-id=\"' + linkIdEscaped + '\" style=\"margin-right: 0.5rem;\"\u003e📊 Analytics\u003c/button\u003e' +
-                '\u003cbutton class=\"btn btn-sm btn-secondary\" data-action=\"delete\" data-link-id=\"' + linkIdEscaped + '\"\u003eDelete\u003c/button\u003e' +
+                '\u003cbutton class=\"btn btn-sm btn-danger\" data-action=\"delete\" data-link-id=\"' + linkIdEscaped + '\"\u003eDelete\u003c/button\u003e' +
               '</td>' +
             '</tr>';
           }).join('');
@@ -1933,9 +2041,9 @@ export function dashboardHtml(csrfToken: string, nonce: string): string {
         }
         container.innerHTML = domains.data?.map(domain => 
           '<div class="domain-card">' +
-            '<h3>' + domain.domain_name + '</h3>' +
-            '<p>Path: ' + domain.routing_path + '</p>' +
-            '<p>Status: ' + domain.status + '</p>' +
+            '<h3>' + escapeHtml(domain.domain_name) + '</h3>' +
+            '<p>Path: ' + escapeHtml(domain.routing_path) + '</p>' +
+            '<p>Status: ' + escapeHtml(domain.status) + '</p>' +
           '</div>'
         ).join('') || '';
       } catch (error) {
@@ -1943,6 +2051,108 @@ export function dashboardHtml(csrfToken: string, nonce: string): string {
         document.getElementById('domains-list').innerHTML = '<p>Error loading domains. Check authentication.</p>';
       }
     }
+    // ========================================================================
+    // Modal accessibility controller (U5)
+    // Modals toggle visibility via the 'active' class (.modal.active). A single
+    // MutationObserver reacts to that class flipping (and to born-active modals
+    // being inserted/removed), so we get focus-move-on-open, focus-restore-on-
+    // close, Escape-to-close, and a Tab focus-trap for every modal — static or
+    // dynamically built — without touching the many open/close call sites.
+    // role="dialog"/aria-modal/aria-labelledby live in the markup; this also
+    // back-fills them for any modal that lacks them.
+    // ========================================================================
+    let __lastFocusBeforeModal = null;
+
+    function getModalFocusable(modal) {
+      const sel = 'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
+      return Array.prototype.slice.call(modal.querySelectorAll(sel))
+        .filter(el => el.offsetWidth > 0 || el.offsetHeight > 0 || el === document.activeElement);
+    }
+
+    function ensureDialogSemantics(modal) {
+      const dialog = modal.querySelector('.modal-content') || modal;
+      if (!dialog.getAttribute('role')) dialog.setAttribute('role', 'dialog');
+      dialog.setAttribute('aria-modal', 'true');
+      if (!dialog.getAttribute('aria-label') && !dialog.getAttribute('aria-labelledby')) {
+        const heading = dialog.querySelector('h1, h2, h3');
+        if (heading) {
+          if (!heading.id) heading.id = (modal.id || 'modal') + '-title';
+          dialog.setAttribute('aria-labelledby', heading.id);
+        } else {
+          dialog.setAttribute('aria-label', 'Dialog');
+        }
+      }
+      return dialog;
+    }
+
+    function onModalActivated(modal) {
+      const dialog = ensureDialogSemantics(modal);
+      __lastFocusBeforeModal = document.activeElement;
+      const focusable = getModalFocusable(modal);
+      const target = focusable[0] || dialog;
+      if (target === dialog && !dialog.hasAttribute('tabindex')) dialog.setAttribute('tabindex', '-1');
+      setTimeout(() => { try { target.focus(); } catch (e) {} }, 0);
+    }
+
+    function onModalDeactivated() {
+      if (__lastFocusBeforeModal && typeof __lastFocusBeforeModal.focus === 'function') {
+        try { __lastFocusBeforeModal.focus(); } catch (e) {}
+      }
+      __lastFocusBeforeModal = null;
+    }
+
+    function initModalA11y() {
+      let currentModal = null;
+      const sync = () => {
+        const active = document.querySelector('.modal.active');
+        if (active === currentModal) return;
+        if (currentModal && currentModal !== active) onModalDeactivated();
+        currentModal = active;
+        if (active) onModalActivated(active);
+      };
+      const touchesModal = (m) => {
+        if (m.type === 'attributes') {
+          return m.target instanceof Element && m.target.classList && m.target.classList.contains('modal');
+        }
+        const scan = (list) => Array.prototype.some.call(list || [], (n) =>
+          n instanceof Element && ((n.classList && n.classList.contains('modal')) || (n.querySelector && n.querySelector('.modal'))));
+        return scan(m.addedNodes) || scan(m.removedNodes);
+      };
+      const observer = new MutationObserver((mutations) => {
+        if (mutations.some(touchesModal)) sync();
+      });
+      observer.observe(document.body, { attributes: true, attributeFilter: ['class'], subtree: true, childList: true });
+
+      document.addEventListener('keydown', (e) => {
+        const modal = document.querySelector('.modal.active');
+        if (!modal) return;
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          // Prefer the modal's own close control so app-specific cleanup runs
+          const closeEl = modal.querySelector('.close');
+          if (closeEl) closeEl.click(); else modal.classList.remove('active');
+        } else if (e.key === 'Tab') {
+          const focusable = getModalFocusable(modal);
+          if (focusable.length === 0) { e.preventDefault(); return; }
+          const first = focusable[0];
+          const last = focusable[focusable.length - 1];
+          if (e.shiftKey && document.activeElement === first) {
+            e.preventDefault();
+            last.focus();
+          } else if (!e.shiftKey && document.activeElement === last) {
+            e.preventDefault();
+            first.focus();
+          } else if (!modal.contains(document.activeElement)) {
+            e.preventDefault();
+            first.focus();
+          }
+        }
+      });
+
+      // Handle any modal that is already active at init time
+      sync();
+    }
+
     function initCreateLinkModal() {
       const modal = document.getElementById('create-link-modal');
       const createBtn = document.getElementById('create-link-btn');
@@ -1973,7 +2183,8 @@ export function dashboardHtml(csrfToken: string, nonce: string): string {
         await loadTags();
         await loadCategories();
         modal.classList.add('active');
-        loadDomainsForSelect();
+        await loadDomainsForSelect();
+        loadLinkPixelPicker(document.getElementById('link-domain').value, null, true);
       });
       
       closeBtn?.addEventListener('click', () => {
@@ -2151,6 +2362,16 @@ export function dashboardHtml(csrfToken: string, nonce: string): string {
           }
         }
 
+        // Include Open Graph meta if enabled and at least one field is set
+        if (document.getElementById('og-meta-enabled')?.checked) {
+          const ogMeta = getOgMeta();
+          if (ogMeta.og_title || ogMeta.og_description || ogMeta.og_image) {
+            formData.og_meta = ogMeta;
+          }
+        }
+
+        if (linkPixelPickerLoaded) formData.pixel_ids = getSelectedPixelIds();
+
         await apiRequest('/links', { method: 'POST', body: JSON.stringify(formData) });
         document.getElementById('create-link-modal').classList.remove('active');
         form.reset();
@@ -2170,7 +2391,10 @@ export function dashboardHtml(csrfToken: string, nonce: string): string {
         setDeviceRedirects([]);
         setCityRedirects([]);
         setOsRedirects([]);
-        
+        document.getElementById('og-meta-enabled').checked = false;
+        document.getElementById('og-meta-section').style.display = 'none';
+        setOgMeta(null);
+
         await loadLinks();
         showToast('Link created successfully!', 'success');
       } catch (error) {
@@ -2287,6 +2511,19 @@ export function dashboardHtml(csrfToken: string, nonce: string): string {
           setOsRedirects([]);
         }
 
+        // Set Open Graph meta if it exists
+        if (link.data.og_meta && (link.data.og_meta.og_title || link.data.og_meta.og_description || link.data.og_meta.og_image)) {
+          document.getElementById('og-meta-enabled').checked = true;
+          document.getElementById('og-meta-section').style.display = 'block';
+          setOgMeta(link.data.og_meta);
+        } else {
+          document.getElementById('og-meta-enabled').checked = false;
+          document.getElementById('og-meta-section').style.display = 'none';
+          setOgMeta(null);
+        }
+
+        loadLinkPixelPicker(link.data.domain_id, (link.data.pixels || []).map(p => p.id), false);
+
         modal.classList.add('active');
         
         // Update form submit handler for edit mode
@@ -2337,6 +2574,17 @@ export function dashboardHtml(csrfToken: string, nonce: string): string {
               formData.os_redirects = [];
             }
 
+            // Include Open Graph meta (always include to handle clearing).
+            // An empty object signals the backend to remove any existing OG row.
+            if (document.getElementById('og-meta-enabled')?.checked) {
+              const ogMeta = getOgMeta();
+              formData.og_meta = (ogMeta.og_title || ogMeta.og_description || ogMeta.og_image) ? ogMeta : {};
+            } else {
+              formData.og_meta = {};
+            }
+
+            if (linkPixelPickerLoaded) formData.pixel_ids = getSelectedPixelIds();
+
             await apiRequest('/links/' + linkId, { method: 'PUT', body: JSON.stringify(formData) });
             modal.classList.remove('active');
             // Reset modal state after successful edit
@@ -2356,7 +2604,10 @@ export function dashboardHtml(csrfToken: string, nonce: string): string {
             document.getElementById('device-redirects-section').style.display = 'none';
             setGeoRedirects([]);
             setDeviceRedirects([]);
-            
+            document.getElementById('og-meta-enabled').checked = false;
+            document.getElementById('og-meta-section').style.display = 'none';
+            setOgMeta(null);
+
             title.textContent = 'Create Link';
             const submitBtn = document.getElementById('submit-link-btn');
             if (submitBtn) submitBtn.textContent = 'Create Link';
@@ -2754,6 +3005,232 @@ export function dashboardHtml(csrfToken: string, nonce: string): string {
       }
     });
 
+    // Toggle Open Graph meta section
+    document.getElementById('og-meta-enabled')?.addEventListener('change', (e) => {
+      const section = document.getElementById('og-meta-section');
+      if (section) {
+        section.style.display = e.target.checked ? 'block' : 'none';
+      }
+    });
+
+    // ---- Pixel library (per domain) ----
+    const PIXEL_RULES = ${JSON.stringify(PIXEL_RULES_CLIENT)};
+    let pixelsPageCache = [];
+
+    function pixelTypeLabel(type) {
+      return (PIXEL_RULES[type] && PIXEL_RULES[type].label) || type;
+    }
+
+    function normalizePixelIdClient(type, value) {
+      const rule = PIXEL_RULES[type];
+      const v = (value || '').trim();
+      if (!rule) return v;
+      if (rule.normalize === 'upper') return v.toUpperCase();
+      if (rule.normalize === 'lower') return v.toLowerCase();
+      return v;
+    }
+
+    function isValidPixelIdClient(type, value) {
+      const rule = PIXEL_RULES[type];
+      return !!rule && new RegExp(rule.pattern).test(normalizePixelIdClient(type, value));
+    }
+
+    async function loadPixelsPage() {
+      const domainId = document.getElementById('domain-selector')?.value || '';
+      const list = document.getElementById('pixels-list');
+      const addBtn = document.getElementById('add-pixel-btn');
+      if (!list) return;
+      if (!domainId) {
+        if (addBtn) addBtn.style.display = 'none';
+        list.innerHTML = '<p style="color: var(--secondary-color);">Select a domain to manage its pixels.</p>';
+        return;
+      }
+      if (addBtn) addBtn.style.display = '';
+      list.innerHTML = '<p>Loading…</p>';
+      try {
+        const res = await apiRequest('/pixels?domain_id=' + encodeURIComponent(domainId));
+        pixelsPageCache = res.data || [];
+        renderPixelsTable();
+      } catch (error) {
+        list.innerHTML = '<p style="color: #dc3545;">Failed to load pixels: ' + escapeHtml(error.message) + '</p>';
+      }
+    }
+
+    function renderPixelsTable() {
+      const list = document.getElementById('pixels-list');
+      if (!list) return;
+      if (pixelsPageCache.length === 0) {
+        list.innerHTML = '<p style="color: var(--secondary-color);">No pixels saved for this domain yet. Click "+ Add pixel" to save one.</p>';
+        return;
+      }
+      let html = '<table style="width: 100%; border-collapse: collapse;"><thead><tr style="text-align: left;"><th>Name</th><th>Platform</th><th>ID</th><th>Default</th><th>Used by</th><th>Actions</th></tr></thead><tbody>';
+      pixelsPageCache.forEach(p => {
+        const id = escapeHtml(p.id);
+        html += '<tr style="border-top: 1px solid var(--border-color);">' +
+          '<td>' + escapeHtml(p.name) + '</td>' +
+          '<td>' + escapeHtml(pixelTypeLabel(p.pixel_type)) + '</td>' +
+          '<td><code>' + escapeHtml(p.pixel_id) + '</code></td>' +
+          '<td>' + (p.is_default ? '★ Default' : '') + '</td>' +
+          '<td>' + p.link_count + ' link' + (p.link_count === 1 ? '' : 's') + '</td>' +
+          '<td style="white-space: nowrap;">' +
+            '<button type="button" class="btn btn-secondary pixel-action" data-action="edit" data-id="' + id + '">Edit</button> ' +
+            '<button type="button" class="btn btn-secondary pixel-action" data-action="attach-all" data-id="' + id + '">Attach to all links</button> ' +
+            '<button type="button" class="btn btn-secondary pixel-action" data-action="detach-all" data-id="' + id + '">Remove from all links</button> ' +
+            '<button type="button" class="btn btn-danger pixel-action" data-action="delete" data-id="' + id + '">Delete</button>' +
+          '</td></tr>';
+      });
+      html += '</tbody></table>';
+      list.innerHTML = html;
+    }
+
+    function populatePixelTypeSelect() {
+      const select = document.getElementById('pixel-form-type');
+      if (!select || select.options.length > 0) return;
+      Object.keys(PIXEL_RULES).forEach(type => {
+        const opt = document.createElement('option');
+        opt.value = type;
+        opt.textContent = PIXEL_RULES[type].label;
+        select.appendChild(opt);
+      });
+    }
+
+    function validatePixelForm() {
+      const type = document.getElementById('pixel-form-type').value;
+      const value = document.getElementById('pixel-form-pixel-id').value;
+      const err = document.getElementById('pixel-form-error');
+      const ok = !value.trim() || isValidPixelIdClient(type, value);
+      err.style.display = ok ? 'none' : 'block';
+      err.textContent = ok ? '' : 'This does not look like a ' + pixelTypeLabel(type) + ' ID (e.g. ' + PIXEL_RULES[type].placeholder + ').';
+      return ok && !!value.trim();
+    }
+
+    function updatePixelFormHint() {
+      const type = document.getElementById('pixel-form-type').value;
+      const rule = PIXEL_RULES[type];
+      document.getElementById('pixel-form-pixel-id').placeholder = rule ? 'e.g. ' + rule.placeholder : '';
+      document.getElementById('pixel-form-hint').textContent = rule ? 'Where to find it: ' + rule.hint : '';
+      validatePixelForm();
+    }
+
+    function openPixelModal(pixel) {
+      populatePixelTypeSelect();
+      document.getElementById('pixel-modal-title').textContent = pixel ? 'Edit pixel' : 'Add pixel';
+      document.getElementById('pixel-form-id').value = pixel ? pixel.id : '';
+      document.getElementById('pixel-form-name').value = pixel ? pixel.name : '';
+      document.getElementById('pixel-form-type').value = pixel ? pixel.pixel_type : 'facebook';
+      document.getElementById('pixel-form-pixel-id').value = pixel ? pixel.pixel_id : '';
+      document.getElementById('pixel-form-default').checked = pixel ? !!pixel.is_default : false;
+      updatePixelFormHint();
+      document.getElementById('pixel-modal').classList.add('active');
+    }
+
+    function closePixelModal() {
+      document.getElementById('pixel-modal').classList.remove('active');
+    }
+
+    document.getElementById('add-pixel-btn')?.addEventListener('click', () => openPixelModal(null));
+    document.getElementById('close-pixel-modal')?.addEventListener('click', closePixelModal);
+    document.getElementById('pixel-form-type')?.addEventListener('change', updatePixelFormHint);
+    document.getElementById('pixel-form-pixel-id')?.addEventListener('input', validatePixelForm);
+
+    function warnStalePixels(res) {
+      const n = res && res.data ? res.data.stale_links : 0;
+      if (n > 0) {
+        showToast(n + ' link(s) may keep the previous pixels for up to 7 days (cache refresh limit reached).', 'warning');
+      }
+    }
+
+    document.getElementById('pixel-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!validatePixelForm()) return;
+      const id = document.getElementById('pixel-form-id').value;
+      const type = document.getElementById('pixel-form-type').value;
+      const body = {
+        name: document.getElementById('pixel-form-name').value.trim(),
+        pixel_type: type,
+        pixel_id: normalizePixelIdClient(type, document.getElementById('pixel-form-pixel-id').value),
+        is_default: document.getElementById('pixel-form-default').checked,
+      };
+      let saveRes = null;
+      try {
+        if (id) {
+          saveRes = await apiRequest('/pixels/' + encodeURIComponent(id), { method: 'PUT', body: JSON.stringify(body) });
+        } else {
+          body.domain_id = document.getElementById('domain-selector')?.value || '';
+          await apiRequest('/pixels', { method: 'POST', body: JSON.stringify(body) });
+        }
+        closePixelModal();
+        showToast('Pixel saved', 'success');
+        warnStalePixels(saveRes);
+        await loadPixelsPage();
+      } catch (error) {
+        showToast('Failed to save pixel: ' + error.message, 'error');
+      }
+    });
+
+    document.addEventListener('click', async (e) => {
+      const btn = e.target && e.target.closest ? e.target.closest('.pixel-action') : null;
+      if (!btn) return;
+      const pixel = pixelsPageCache.find(p => p.id === btn.dataset.id);
+      if (!pixel) return;
+      const base = '/pixels/' + encodeURIComponent(pixel.id);
+      try {
+        if (btn.dataset.action === 'edit') {
+          openPixelModal(pixel);
+        } else if (btn.dataset.action === 'delete') {
+          if (!confirm('Delete "' + pixel.name + '"? It is used by ' + pixel.link_count + ' link(s), which will stop firing it.')) return;
+          const res = await apiRequest(base, { method: 'DELETE' });
+          showToast('Pixel deleted (' + res.data.affected_links + ' link(s) updated)', 'success');
+          warnStalePixels(res);
+          await loadPixelsPage();
+        } else if (btn.dataset.action === 'attach-all') {
+          if (!confirm('Attach "' + pixel.name + '" to every link in this domain that does not have it yet? Links that already have 5 pixels are skipped.')) return;
+          const res = await apiRequest(base + '/attach-all', { method: 'POST' });
+          showToast('Attached to ' + res.data.attached + ' link(s)' + (res.data.skipped_full ? ', skipped ' + res.data.skipped_full + ' full' : ''), 'success');
+          warnStalePixels(res);
+          await loadPixelsPage();
+        } else if (btn.dataset.action === 'detach-all') {
+          if (!confirm('Remove "' + pixel.name + '" from all ' + pixel.link_count + ' link(s)?')) return;
+          const res = await apiRequest(base + '/detach-all', { method: 'POST' });
+          showToast('Removed from ' + res.data.detached + ' link(s)', 'success');
+          warnStalePixels(res);
+          await loadPixelsPage();
+        }
+      } catch (error) {
+        showToast('Pixel action failed: ' + error.message, 'error');
+      }
+    });
+
+    // Fetch Open Graph tags from the destination URL (fills blank fields only)
+    document.getElementById('og-fetch-btn')?.addEventListener('click', async () => {
+      const url = document.getElementById('link-url')?.value?.trim();
+      if (!url) {
+        showToast('Enter a destination URL first', 'error');
+        return;
+      }
+      const btn = document.getElementById('og-fetch-btn');
+      const originalText = btn ? btn.textContent : '';
+      if (btn) { btn.disabled = true; btn.textContent = 'Fetching…'; }
+      try {
+        const res = await apiRequest('/links/og-fetch', { method: 'POST', body: JSON.stringify({ url: url }) });
+        const og = res.data || {};
+        // Only fill blank text fields so manual edits win. The type/card selects
+        // always have a value (defaults), so we leave them to the user's choice.
+        const titleEl = document.getElementById('og-title');
+        const descEl = document.getElementById('og-description');
+        const imgEl = document.getElementById('og-image');
+        if (titleEl && !titleEl.value && og.og_title) titleEl.value = og.og_title;
+        if (descEl && !descEl.value && og.og_description) descEl.value = og.og_description;
+        if (imgEl && !imgEl.value && og.og_image) imgEl.value = og.og_image;
+        const found = og.og_title || og.og_description || og.og_image;
+        showToast(found ? 'Fetched Open Graph tags' : 'No Open Graph tags found on that page', found ? 'success' : 'warning');
+      } catch (error) {
+        showToast('Failed to fetch: ' + error.message, 'error');
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = originalText; }
+      }
+    });
+
     // Add geo redirect
     document.getElementById('add-geo-redirect')?.addEventListener('click', () => {
       const list = document.getElementById('geo-redirects-list');
@@ -3001,6 +3478,91 @@ export function dashboardHtml(csrfToken: string, nonce: string): string {
       }
     }
 
+    function getOgMeta() {
+      const title = document.getElementById('og-title')?.value?.trim();
+      const description = document.getElementById('og-description')?.value?.trim();
+      const image = document.getElementById('og-image')?.value?.trim();
+      const type = document.getElementById('og-type')?.value || 'website';
+      const twitterCard = document.getElementById('og-twitter-card')?.value || 'summary_large_image';
+      return {
+        og_title: title || undefined,
+        og_description: description || undefined,
+        og_image: image || undefined,
+        og_type: type,
+        twitter_card: twitterCard,
+      };
+    }
+
+    function setOgMeta(meta) {
+      document.getElementById('og-title').value = meta?.og_title || '';
+      document.getElementById('og-description').value = meta?.og_description || '';
+      document.getElementById('og-image').value = meta?.og_image || '';
+      document.getElementById('og-type').value = meta?.og_type || 'website';
+      document.getElementById('og-twitter-card').value = meta?.twitter_card || 'summary_large_image';
+    }
+
+    let linkPixelPickerLoaded = false;
+
+    async function loadLinkPixelPicker(domainId, selectedIds, applyDefaults) {
+      const picker = document.getElementById('link-pixel-picker');
+      if (!picker) return;
+      linkPixelPickerLoaded = false;
+      if (!domainId) {
+        picker.innerHTML = '<span style="color: var(--secondary-color);">Choose a domain to see its pixels.</span>';
+        updateLinkPixelCount();
+        return;
+      }
+      picker.innerHTML = '<span style="color: var(--secondary-color);">Loading pixels…</span>';
+      try {
+        const res = await apiRequest('/pixels?domain_id=' + encodeURIComponent(domainId));
+        const pixels = res.data || [];
+        picker.innerHTML = '';
+        if (pixels.length === 0) {
+          picker.innerHTML = '<span style="color: var(--secondary-color);">No pixels saved for this domain yet. <a href="#pixels" target="_blank" rel="noopener">Add one</a></span>';
+        }
+        pixels.forEach(p => {
+          const label = document.createElement('label');
+          label.className = 'checkbox-label';
+          label.style.cssText = 'margin: 0.25rem 0;';
+          const cb = document.createElement('input');
+          cb.type = 'checkbox';
+          cb.className = 'link-pixel-cb';
+          cb.value = p.id;
+          cb.checked = selectedIds ? selectedIds.includes(p.id) : (applyDefaults && !!p.is_default);
+          const text = document.createElement('span');
+          text.textContent = p.name + ' (' + pixelTypeLabel(p.pixel_type) + ')';
+          label.appendChild(cb);
+          label.appendChild(text);
+          picker.appendChild(label);
+        });
+        linkPixelPickerLoaded = true;
+      } catch (error) {
+        picker.innerHTML = '<span style="color: #dc3545;">Failed to load pixels: ' + escapeHtml(error.message) + '</span>';
+      }
+      updateLinkPixelCount();
+    }
+
+    function getSelectedPixelIds() {
+      return Array.from(document.querySelectorAll('#link-pixel-picker .link-pixel-cb:checked')).map(cb => cb.value);
+    }
+
+    function updateLinkPixelCount() {
+      const boxes = Array.from(document.querySelectorAll('#link-pixel-picker .link-pixel-cb'));
+      const checked = boxes.filter(cb => cb.checked).length;
+      boxes.forEach(cb => { cb.disabled = !cb.checked && checked >= 5; });
+      const el = document.getElementById('link-pixel-count');
+      if (el) el.textContent = boxes.length ? checked + ' / 5 selected' : '';
+    }
+
+    document.addEventListener('change', (e) => {
+      if (e.target && e.target.classList && e.target.classList.contains('link-pixel-cb')) updateLinkPixelCount();
+    });
+
+    document.getElementById('link-domain')?.addEventListener('change', (e) => {
+      // Only editable while creating (locked on edit): reload that domain's library with defaults pre-ticked.
+      if (!e.target.disabled) loadLinkPixelPicker(e.target.value, null, true);
+    });
+
     async function loadTags() {
       try {
         const domainId = document.getElementById('domain-selector')?.value;
@@ -3039,15 +3601,28 @@ export function dashboardHtml(csrfToken: string, nonce: string): string {
       }
     }
     
+    function handleTagBadgeClick(e) {
+      const target = e.target.closest('[data-action="remove-tag"]');
+      if (!target || !target.dataset) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const tagId = target.dataset.tagId;
+      if (tagId) window.removeTag(tagId);
+    }
+
     function updateTagsUI() {
       const container = document.getElementById('link-tags-container');
       if (!container) return;
-      
-      container.innerHTML = selectedTags.map(tag => 
-        '<span class="tag-badge" style="background: ' + (tag.color || '#007bff') + '; color: white; padding: 0.25rem 0.5rem; border-radius: 4px; font-size: 0.75rem; cursor: pointer;" data-tag-id="' + tag.id + '" onclick="removeTag(this.dataset.tagId)">' +
-          tag.name + ' ×' +
+
+      container.innerHTML = selectedTags.map(tag =>
+        '<span class="tag-badge" style="background: ' + escapeAttr(tag.color || '#007bff') + '; color: white; padding: 0.25rem 0.5rem; border-radius: 4px; font-size: 0.75rem; cursor: pointer;" data-action="remove-tag" data-tag-id="' + escapeAttr(tag.id) + '">' +
+          escapeHtml(tag.name) + ' ×' +
         '</span>'
       ).join('');
+
+      // Attach event delegation for tag removal (CSP-compliant)
+      container.removeEventListener('click', handleTagBadgeClick);
+      container.addEventListener('click', handleTagBadgeClick);
     }
     
     function updateTagFilters() {
@@ -3076,7 +3651,7 @@ export function dashboardHtml(csrfToken: string, nonce: string): string {
         item.className = 'dropdown-item';
         item.setAttribute('data-value', tag.id);
         item.style.cssText = 'padding: 0.5rem; cursor: pointer; border-bottom: 1px solid var(--border-color); display: flex; align-items: center; gap: 0.5rem;';
-        item.innerHTML = '<span style="width: 12px; height: 12px; border-radius: 2px; background: ' + (tag.color || '#007bff') + '; display: inline-block;"></span><span>' + tag.name + '</span>';
+        item.innerHTML = '<span style="width: 12px; height: 12px; border-radius: 2px; background: ' + (tag.color || '#007bff') + '; display: inline-block;"></span><span>' + escapeHtml(tag.name) + '</span>';
         item.addEventListener('click', () => {
           document.getElementById('tag-filter').value = tag.id;
           document.getElementById('tag-filter-search').value = tag.name;
@@ -3594,7 +4169,7 @@ export function dashboardHtml(csrfToken: string, nonce: string): string {
           '</div>' +
             '<div style="display: flex; gap: 0.5rem;">' +
               '<button class="btn btn-sm btn-primary" data-action="edit-tag" data-tag-id="' + tagIdEscaped + '">Edit</button>' +
-              '<button class="btn btn-sm btn-secondary" data-action="delete-tag" data-tag-id="' + tagIdEscaped + '">Delete</button>' +
+              '<button class="btn btn-sm btn-danger" data-action="delete-tag" data-tag-id="' + tagIdEscaped + '">Delete</button>' +
             '</div>' +
           '</div>';
         }
@@ -3751,7 +4326,7 @@ export function dashboardHtml(csrfToken: string, nonce: string): string {
           '</div>' +
             '<div style="display: flex; gap: 0.5rem;">' +
               '<button class="btn btn-sm btn-primary" data-action="edit-category" data-category-id="' + catIdEscaped + '">Edit</button>' +
-              '<button class="btn btn-sm btn-secondary" data-action="delete-category" data-category-id="' + catIdEscaped + '">Delete</button>' +
+              '<button class="btn btn-sm btn-danger" data-action="delete-category" data-category-id="' + catIdEscaped + '">Delete</button>' +
             '</div>' +
           '</div>';
         }
@@ -4252,7 +4827,15 @@ export function dashboardHtml(csrfToken: string, nonce: string): string {
           return;
         }
         
-        const response = await apiRequest('/domains/' + domainId, { method: 'DELETE' });
+        // DELETE is deactivate-only/idempotent; re-activation must go through PUT.
+        if (currentStatus === 'active') {
+          await apiRequest('/domains/' + domainId, { method: 'DELETE' });
+        } else {
+          await apiRequest('/domains/' + domainId, {
+            method: 'PUT',
+            body: JSON.stringify({ status: 'active' })
+          });
+        }
         await loadDomains();
         await loadDomainSelector();
         showToast('Domain ' + actionPast + ' successfully!', 'success');
@@ -4282,10 +4865,11 @@ export function dashboardHtml(csrfToken: string, nonce: string): string {
           }
         });
         
-        selector.addEventListener('change', () => {
+        // Assigned (not added) so re-running this after a domain create/toggle
+        // doesn't stack another handler and reload the links several times.
+        selector.onchange = () => {
           loadLinks();
-          // loadDashboard(); // DEPRECATED - summary stats removed
-        });
+        };
       } catch (error) {
         console.error('Failed to load domains:', error);
       }
@@ -4658,7 +5242,7 @@ export function dashboardHtml(csrfToken: string, nonce: string): string {
       } catch (error) {
         const content = document.getElementById('analytics-content');
         if (content) {
-          content.innerHTML = '<p style="color: var(--error-color);">Failed to load analytics: ' + error.message + '</p>';
+          content.innerHTML = '<p style="color: var(--error-color);">Failed to load analytics: ' + escapeHtml(error.message) + '</p>';
         }
         showToast('Failed to load analytics: ' + error.message, 'error');
       }
@@ -5032,7 +5616,7 @@ export function dashboardHtml(csrfToken: string, nonce: string): string {
       
       const html = geography.slice(0, 10).map(g => 
         '<div style="display: flex; justify-content: space-between; padding: 0.5rem; border-bottom: 1px solid var(--border-color);">' +
-          '<span>' + (g.country || 'Unknown') + (g.city ? ', ' + g.city : '') + '</span>' +
+          '<span>' + escapeHtml(g.country || 'Unknown') + (g.city ? ', ' + escapeHtml(g.city) : '') + '</span>' +
           '<span style="font-weight: 600;">' + (g.clicks || 0).toLocaleString() + '</span>' +
         '</div>'
       ).join('');
@@ -5052,7 +5636,7 @@ export function dashboardHtml(csrfToken: string, nonce: string): string {
       
       const html = referrers.slice(0, 10).map(r => 
         '<div style="display: flex; justify-content: space-between; padding: 0.5rem; border-bottom: 1px solid var(--border-color);">' +
-          '<span>' + (r.referrer_domain || 'Direct') + '</span>' +
+          '<span>' + escapeHtml(r.referrer_domain || 'Direct') + '</span>' +
           '<span style="font-weight: 600;">' + (r.clicks || 0).toLocaleString() + '</span>' +
         '</div>'
       ).join('');
@@ -5072,10 +5656,10 @@ export function dashboardHtml(csrfToken: string, nonce: string): string {
       
       const html = utmCampaigns.slice(0, 10).map(u => 
         '<div style="display: flex; justify-content: space-between; padding: 0.5rem; border-bottom: 1px solid var(--border-color);">' +
-          '<span>' + 
-            (u.utm_source || '') + 
-            (u.utm_medium ? ' / ' + u.utm_medium : '') + 
-            (u.utm_campaign ? ' / ' + u.utm_campaign : '') +
+          '<span>' +
+            escapeHtml(u.utm_source || '') +
+            (u.utm_medium ? ' / ' + escapeHtml(u.utm_medium) : '') +
+            (u.utm_campaign ? ' / ' + escapeHtml(u.utm_campaign) : '') +
           '</span>' +
           '<span style="font-weight: 600;">' + (u.clicks || 0).toLocaleString() + '</span>' +
         '</div>'
@@ -6258,7 +6842,7 @@ export function dashboardHtml(csrfToken: string, nonce: string): string {
       } catch (error) {
         const content = document.getElementById('account-info-content');
         if (content) {
-          content.innerHTML = '<p style="color: #dc3545;">Failed to load account information: ' + error.message + '</p>';
+          content.innerHTML = '<p style="color: #dc3545;">Failed to load account information: ' + escapeHtml(error.message) + '</p>';
         }
       }
     }
@@ -6272,7 +6856,7 @@ export function dashboardHtml(csrfToken: string, nonce: string): string {
       } catch (error) {
         const content = document.getElementById('security-content');
         if (content) {
-          content.innerHTML = '<p style="color: #dc3545;">Failed to load security settings: ' + error.message + '</p>';
+          content.innerHTML = '<p style="color: #dc3545;">Failed to load security settings: ' + escapeHtml(error.message) + '</p>';
         }
       }
     }
@@ -6293,7 +6877,7 @@ export function dashboardHtml(csrfToken: string, nonce: string): string {
       } catch (error) {
         const content = document.getElementById('status-check-content');
         if (content) {
-          content.innerHTML = '<p style="color: #dc3545;">Failed to load status check settings: ' + error.message + '</p>';
+          content.innerHTML = '<p style="color: #dc3545;">Failed to load status check settings: ' + escapeHtml(error.message) + '</p>';
         }
       }
     }
@@ -6314,7 +6898,7 @@ export function dashboardHtml(csrfToken: string, nonce: string): string {
       } catch (error) {
         const content = document.getElementById('analytics-aggregation-content');
         if (content) {
-          content.innerHTML = '<p style="color: #dc3545;">Failed to load analytics aggregation settings: ' + error.message + '</p>';
+          content.innerHTML = '<p style="color: #dc3545;">Failed to load analytics aggregation settings: ' + escapeHtml(error.message) + '</p>';
         }
       }
     }
@@ -6336,7 +6920,7 @@ export function dashboardHtml(csrfToken: string, nonce: string): string {
       } catch (error) {
         const content = document.getElementById('default-page-content');
         if (content) {
-          content.innerHTML = '<p style="color: #dc3545;">Failed to load default page settings: ' + error.message + '</p>';
+          content.innerHTML = '<p style="color: #dc3545;">Failed to load default page settings: ' + escapeHtml(error.message) + '</p>';
         }
       }
     }
@@ -6441,7 +7025,7 @@ export function dashboardHtml(csrfToken: string, nonce: string): string {
       } catch (error) {
         const content = document.getElementById('user-management-content');
         if (content) {
-          content.innerHTML = '<p style="color: #dc3545;">Failed to load user management: ' + error.message + '</p>';
+          content.innerHTML = '<p style="color: #dc3545;">Failed to load user management: ' + escapeHtml(error.message) + '</p>';
         }
       }
     }
@@ -6462,7 +7046,7 @@ export function dashboardHtml(csrfToken: string, nonce: string): string {
       } catch (error) {
         const content = document.getElementById('audit-log-content');
         if (content) {
-          content.innerHTML = '<p style="color: #dc3545;">Failed to load audit logs: ' + error.message + '</p>';
+          content.innerHTML = '<p style="color: #dc3545;">Failed to load audit logs: ' + escapeHtml(error.message) + '</p>';
         }
       }
     }
@@ -6609,9 +7193,11 @@ export function dashboardHtml(csrfToken: string, nonce: string): string {
               })
             });
             
-            successDiv.textContent = 'Password changed successfully!';
+            // The server signs out every session (including this one) on a password change.
+            successDiv.textContent = 'Password changed. For security you have been signed out — redirecting to sign in...';
             successDiv.style.display = 'block';
             changePwdForm.reset();
+            setTimeout(() => { window.location.href = '/dashboard/login'; }, 2500);
           } catch (error) {
             errorDiv.textContent = error.message || 'Failed to change password';
             errorDiv.style.display = 'block';
@@ -6802,7 +7388,7 @@ export function dashboardHtml(csrfToken: string, nonce: string): string {
           });
         }
       } catch (error) {
-        content.innerHTML = '<p style="color: #dc3545;">Failed to load status check settings: ' + error.message + '</p>';
+        content.innerHTML = '<p style="color: #dc3545;">Failed to load status check settings: ' + escapeHtml(error.message) + '</p>';
       }
     }
     
@@ -6962,7 +7548,7 @@ export function dashboardHtml(csrfToken: string, nonce: string): string {
           });
         }
       } catch (error) {
-        content.innerHTML = '<p style="color: #dc3545;">Failed to load analytics aggregation settings: ' + error.message + '</p>';
+        content.innerHTML = '<p style="color: #dc3545;">Failed to load analytics aggregation settings: ' + escapeHtml(error.message) + '</p>';
       }
     }
     
@@ -6975,6 +7561,11 @@ export function dashboardHtml(csrfToken: string, nonce: string): string {
         // Load users list
         const users = await apiRequest('/users');
         const usersList = users.data || [];
+
+        // Who is looking: Reset MFA is hidden on your own row and, for admins, on owners' rows
+        // (the API refuses both).
+        let viewer = {};
+        try { viewer = (await apiRequest('/auth/me')).data || {}; } catch (e) { viewer = {}; }
         
         // Load domains for domain assignment
         const domains = await apiRequest('/domains');
@@ -7026,8 +7617,12 @@ export function dashboardHtml(csrfToken: string, nonce: string): string {
             html += '<td>' + createdDate + '</td>';
             html += '<td>' + lastLogin + '</td>';
             html += '<td>';
-            html += '<button class="btn btn-sm btn-primary" data-user-id="' + userIdEscaped + '" onclick="editUser(this.dataset.userId)" style="margin-right: 0.5rem;">Edit</button>';
-            html += '<button class="btn btn-sm btn-secondary" data-user-id="' + userIdEscaped + '" onclick="deleteUser(this.dataset.userId)">Delete</button>';
+            html += '<button class="btn btn-sm btn-primary" data-action="edit-user" data-user-id="' + userIdEscaped + '" style="margin-right: 0.5rem;">Edit</button>';
+            const canResetMfa = user.mfa_enabled && user.id !== viewer.id && (user.role !== 'owner' || viewer.role === 'owner');
+            if (canResetMfa) {
+              html += '<button class="btn btn-sm btn-secondary" data-action="reset-user-mfa" data-user-id="' + userIdEscaped + '" style="margin-right: 0.5rem;">Reset MFA</button>';
+            }
+            html += '<button class="btn btn-sm btn-danger" data-action="delete-user" data-user-id="' + userIdEscaped + '">Delete</button>';
             html += '</td>';
             html += '</tr>';
           });
@@ -7049,23 +7644,30 @@ export function dashboardHtml(csrfToken: string, nonce: string): string {
           });
         }
         
-        // Attach edit/delete handlers
-        document.querySelectorAll('[onclick*="editUser"]').forEach(btn => {
+        // Attach edit/delete handlers (CSP-compliant: data-action, no inline onclick)
+        document.querySelectorAll('[data-action="edit-user"]').forEach(btn => {
           const userId = btn.getAttribute('data-user-id');
           if (userId) {
             btn.addEventListener('click', () => editUser(userId));
           }
         });
-        
-        document.querySelectorAll('[onclick*="deleteUser"]').forEach(btn => {
+
+        document.querySelectorAll('[data-action="delete-user"]').forEach(btn => {
           const userId = btn.getAttribute('data-user-id');
           if (userId) {
             btn.addEventListener('click', () => deleteUser(userId));
           }
         });
+
+        document.querySelectorAll('[data-action="reset-user-mfa"]').forEach(btn => {
+          const userId = btn.getAttribute('data-user-id');
+          if (userId) {
+            btn.addEventListener('click', () => resetUserMfa(userId));
+          }
+        });
         
       } catch (error) {
-        content.innerHTML = '<p style="color: #dc3545;">Failed to load users: ' + error.message + '</p>';
+        content.innerHTML = '<p style="color: #dc3545;">Failed to load users: ' + escapeHtml(error.message) + '</p>';
       }
     }
     
@@ -7105,8 +7707,8 @@ export function dashboardHtml(csrfToken: string, nonce: string): string {
       const modal = document.createElement('div');
       modal.id = 'user-modal';
       modal.className = 'modal';
-      modal.innerHTML = '<div class="modal-content" style="max-width: 600px; max-height: 90vh; overflow-y: auto;">' +
-        '<span class="close" id="user-modal-close">&times;</span>' +
+      modal.innerHTML = '<div class="modal-content" style="max-width: 600px; max-height: 90vh; overflow-y: auto;" role="dialog" aria-modal="true" aria-labelledby="user-modal-title">' +
+        '<button type="button" class="close" id="user-modal-close" aria-label="Close" style="background:none;border:none;padding:0;">&times;</button>' +
         '<h2 id="user-modal-title">Create User</h2>' +
         '<form id="user-form">' +
         '<div class="form-group">' +
@@ -7398,6 +8000,19 @@ export function dashboardHtml(csrfToken: string, nonce: string): string {
       }
     }
     
+    async function resetUserMfa(userId) {
+      if (!confirm('Reset MFA for this user? They will sign in with just their password and should enrol MFA again.')) {
+        return;
+      }
+      try {
+        await apiRequest('/users/' + userId + '/mfa/reset', { method: 'POST' });
+        showToast('MFA reset for this user.', 'success');
+        await loadUserManagementSection();
+      } catch (error) {
+        showToast('Failed to reset MFA: ' + error.message, 'error');
+      }
+    }
+
     // Make functions globally available
     window.editUser = editUser;
     window.deleteUser = deleteUser;
@@ -7641,11 +8256,18 @@ export function dashboardHtml(csrfToken: string, nonce: string): string {
       if (!confirm('Are you sure you want to disable MFA? This will make your account less secure.')) {
         return;
       }
-      
+
+      // The API requires a valid current MFA code or the account password. The password is
+      // the way out when the authenticator no longer works (e.g. after SETUP_TOKEN changed).
+      const credential = prompt('Enter your current 6-digit MFA code, or your account password if your authenticator no longer works:');
+      if (!credential) return;
+      const trimmed = credential.trim();
+      const isTotp = trimmed.length === 6 && [...trimmed].every(ch => ch >= '0' && ch <= '9');
+
       try {
         await apiRequest('/auth/mfa/disable', {
           method: 'POST',
-          body: JSON.stringify({})
+          body: JSON.stringify(isTotp ? { mfa_code: trimmed } : { password: credential })
         });
         
         showToast('MFA disabled successfully', 'success');
@@ -7736,10 +8358,10 @@ export function dashboardHtml(csrfToken: string, nonce: string): string {
             const date = new Date(log.created_at);
             return '<tr style="border-bottom: 1px solid var(--border-color);">' +
               '<td style="padding: 0.75rem;">' + date.toLocaleString() + '</td>' +
-              '<td style="padding: 0.75rem;"><span class="status-badge status-' + log.event_type + '">' + log.event_type + '</span></td>' +
-              '<td style="padding: 0.75rem;">' + (log.ip_address || 'N/A') + '</td>' +
-              '<td style="padding: 0.75rem;" title="' + (log.user_agent || '') + '">' + 
-                (log.user_agent ? (log.user_agent.length > 50 ? log.user_agent.substring(0, 50) + '...' : log.user_agent) : 'N/A') + 
+              '<td style="padding: 0.75rem;"><span class="status-badge status-' + escapeAttr(log.event_type) + '">' + escapeHtml(log.event_type) + '</span></td>' +
+              '<td style="padding: 0.75rem;">' + escapeHtml(log.ip_address || 'N/A') + '</td>' +
+              '<td style="padding: 0.75rem;" title="' + escapeAttr(log.user_agent || '') + '">' +
+                escapeHtml(log.user_agent ? (log.user_agent.length > 50 ? log.user_agent.substring(0, 50) + '...' : log.user_agent) : 'N/A') +
               '</td>' +
               '</tr>';
           }).join('') +
@@ -7756,7 +8378,7 @@ export function dashboardHtml(csrfToken: string, nonce: string): string {
       } catch (error) {
         const container = document.getElementById('audit-logs-container');
         if (container) {
-          container.innerHTML = '<p style="color: #dc3545;">Failed to load audit logs: ' + error.message + '</p>';
+          container.innerHTML = '<p style="color: #dc3545;">Failed to load audit logs: ' + escapeHtml(error.message) + '</p>';
         }
         const paginationContainer = document.getElementById('audit-logs-pagination');
         if (paginationContainer) {
@@ -7793,8 +8415,8 @@ export function dashboardHtml(csrfToken: string, nonce: string): string {
             '<td>' + escapeHtml(lastUsed) + '</td>' +
             '<td><span class="status-badge ' + statusClass + '">' + escapeHtml(key.status || '') + '</span></td>' +
             '<td>' +
-              '<button class="btn btn-sm btn-secondary" data-action="revoke" data-key-id="' + escapeHtml(key.id) + '">Revoke</button>' +
-              '<button class="btn btn-sm btn-secondary" data-action="delete" data-key-id="' + escapeHtml(key.id) + '" style="margin-left: 0.5rem;">Delete</button>' +
+              '<button class="btn btn-sm btn-danger" data-action="revoke" data-key-id="' + escapeHtml(key.id) + '">Revoke</button>' +
+              '<button class="btn btn-sm btn-danger" data-action="delete" data-key-id="' + escapeHtml(key.id) + '" style="margin-left: 0.5rem;">Delete</button>' +
             '</td>' +
           '</tr>';
         }).join('');
@@ -8343,30 +8965,30 @@ export function dashboardHtml(csrfToken: string, nonce: string): string {
         name: 'Bulk Operations',
         method: 'POST',
         path: '/links/bulk',
-        description: 'Perform bulk operations (update or delete) on multiple links.',
+        description: 'Perform bulk operations (update or delete) on multiple links, at most 100 entries per request (both formats). Two request formats are supported. Legacy format: link_ids plus a shared updates object. Items format: an items array where each item targets a link by id, or by domain_id and slug, and (for update) carries its own updates. An unknown action or an empty updates object returns 400. Destination URLs are normalized and checked for redirect loops.',
         pathParams: [],
         queryParams: [],
         bodyParams: {
           action: { type: 'string', required: true, description: 'Action to perform: "update" or "delete"' },
-          link_ids: { type: 'array', required: true, description: 'Array of link IDs to operate on' },
-          updates: { type: 'object', required: false, description: 'Update fields (only for "update" action). Can include: destination_url, title, description, status, tags, category_id, geo_redirects, device_redirects, etc.' }
+          link_ids: { type: 'array', required: false, description: 'Legacy format: array of link IDs (max 100). Use either link_ids or items, not both.' },
+          updates: { type: 'object', required: false, description: 'Legacy format, "update" action only: fields applied to every link in link_ids (for example destination_url, title, status, tags, category_id, pixel_ids). Must not be empty.' },
+          items: { type: 'array', required: false, description: 'Items format (max 100). Each item targets one link with either id, or domain_id plus slug, and for "update" carries its own non-empty updates object. For "delete" the updates field is not needed. Deleting by slug is supported.' }
         },
         fileUpload: false,
         exampleRequest: {
           body: {
             action: 'update',
-            link_ids: ['link_xxx1', 'link_xxx2'],
-            updates: {
-              status: 'archived',
-              tags: ['tag_xxx']
-            }
+            items: [
+              { id: 'link_xxx1', updates: { status: 'archived' } },
+              { domain_id: 'dom_xxx', slug: 'promo', updates: { destination_url: 'https://example.com/new' } }
+            ]
           }
         },
         exampleResponse: {
           success: true,
           data: [
-            { id: 'link_xxx1', success: true },
-            { id: 'link_xxx2', success: true }
+            { index: 0, id: 'link_xxx1', slug: 'old-slug', success: true },
+            { index: 1, slug: 'promo', success: false, error: 'Link not found' }
           ]
         }
       },
@@ -8375,28 +8997,33 @@ export function dashboardHtml(csrfToken: string, nonce: string): string {
         name: 'Import Links (CSV/TSV)',
         method: 'POST',
         path: '/links/import',
-        description: 'Import links from a CSV or TSV file.',
+        description: 'Import links from a CSV or TSV file. Requires access to the target domain (403 otherwise; API keys must include the domain in their scope). The on_existing option controls what happens when a slug already exists: skip (default — the row is left untouched and counted as skipped, with success true), error (the pre-0.11 behaviour), or update. Summary counts: created, updated, skipped, errors; success = created + updated + skipped. In update mode, blank cells leave the existing value unchanged. Default pixels of the domain are applied to newly created links only. A slug that belongs to a deleted link returns an error row until it is restored or hard-deleted.',
         pathParams: [],
         queryParams: [],
         bodyParams: {
           file: { type: 'file', required: true, description: 'CSV/TSV file (max 5MB)' },
           domain_id: { type: 'string', required: true, description: 'Domain ID' },
-          delimiter: { type: 'string', required: false, description: 'Field delimiter (auto-detect if not provided, default: ",")' },
+          delimiter: { type: 'string', required: false, description: 'Field delimiter (default: ",")' },
           column_mapping: { type: 'object', required: true, description: 'Column mapping JSON object (maps CSV columns to link fields)' },
-          slug_prefix_filter: { type: 'object', required: false, description: 'Slug prefix filter JSON object' }
+          on_existing: { type: 'string', required: false, description: 'What to do when the slug already exists: "skip" (default; existing link untouched, row counted as skipped), "error" (row fails with Slug already exists — send this to keep pre-0.11 behaviour) or "update". Any other value returns 400.' }
         },
         fileUpload: true,
         exampleRequest: {
-          body: 'multipart/form-data with file'
+          body: 'multipart/form-data with file, domain_id, column_mapping and optional on_existing'
         },
         exampleResponse: {
           success: true,
           data: {
-            success: 10,
-            errors: 0,
+            success: 3,
+            created: 1,
+            updated: 1,
+            skipped: 1,
+            errors: 1,
             results: [
-              { row: 1, success: true, slug: 'example1' },
-              { row: 2, success: true, slug: 'example2' }
+              { row: 0, success: true, action: 'created', slug: 'example1' },
+              { row: 1, success: true, action: 'updated', slug: 'example2' },
+              { row: 2, success: true, action: 'skipped', slug: 'example3' },
+              { row: 3, success: false, action: 'error', slug: 'example4', error: 'Slug belongs to a deleted link — restore or hard-delete it first' }
             ]
           }
         }
@@ -9475,7 +10102,7 @@ export function dashboardHtml(csrfToken: string, nonce: string): string {
                 '<div class="api-doc-code-block" style="margin-bottom: 0.5rem;">' +
                   '<pre style="margin: 0; font-family: monospace; font-size: 0.875rem; white-space: pre-wrap;"><code>' + escapeHtml(requestBodyJson) + '</code></pre>' +
                 '</div>' +
-                '<button onclick="copyToClipboard(' + JSON.stringify(escapeHtml(endpoint.id) + '-request') + ')" class="btn btn-secondary btn-sm" style="margin-bottom: 1rem;">Copy Request Example</button>' +
+                '<button class="btn btn-secondary btn-sm copy-example-btn" data-copy-target="' + escapeAttr(endpoint.id) + '-request" style="margin-bottom: 1rem;">Copy Request Example</button>' +
                 '<div id="' + escapeHtml(endpoint.id) + '-request" style="display: none;">' + escapeHtml(requestBodyJson) + '</div>' +
               '</div>' : '') +
               '<div style="margin-bottom: 1rem;">' +
@@ -9483,7 +10110,7 @@ export function dashboardHtml(csrfToken: string, nonce: string): string {
                 '<div class="api-doc-code-block" style="margin-bottom: 0.5rem;">' +
                   '<pre style="margin: 0; font-family: monospace; font-size: 0.875rem; white-space: pre-wrap;"><code>' + escapeHtml(responseJson) + '</code></pre>' +
                 '</div>' +
-                '<button onclick="copyToClipboard(' + JSON.stringify(escapeHtml(endpoint.id) + '-response') + ')" class="btn btn-secondary btn-sm">Copy Response Example</button>' +
+                '<button class="btn btn-secondary btn-sm copy-example-btn" data-copy-target="' + escapeAttr(endpoint.id) + '-response">Copy Response Example</button>' +
                 '<div id="' + escapeHtml(endpoint.id) + '-response" style="display: none;">' + escapeHtml(responseJson) + '</div>' +
               '</div>' +
               '<div class="api-doc-warning-box">' +
@@ -9595,6 +10222,18 @@ export function dashboardHtml(csrfToken: string, nonce: string): string {
           button.addEventListener('click', (e) => {
             e.stopPropagation(); // Prevent triggering card toggle
             loadEndpointIntoPlayground(cleanId);
+          });
+        }
+      });
+
+      // Attach click listeners to "Copy Request/Response Example" buttons
+      // (CSP-compliant: data-copy-target, no inline onclick)
+      document.querySelectorAll('.copy-example-btn').forEach(button => {
+        const target = button.getAttribute('data-copy-target');
+        if (target) {
+          button.addEventListener('click', (e) => {
+            e.stopPropagation();
+            copyToClipboard(target);
           });
         }
       });
@@ -9971,7 +10610,7 @@ export function dashboardHtml(csrfToken: string, nonce: string): string {
       });
       
       if (filtered.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="6" style="text-align: center; padding: 2rem; color: var(--secondary-color);">No API keys found matching "' + searchTerm + '"</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="6" style="text-align: center; padding: 2rem; color: var(--secondary-color);">No API keys found matching "' + escapeHtml(searchTerm) + '"</td></tr>';
         return;
       }
       
@@ -10042,6 +10681,23 @@ export function dashboardHtml(csrfToken: string, nonce: string): string {
       }
     }
     
+    // Delegated live-preview handler for the request builder (CSP-compliant:
+    // replaces the inline oninput/onchange that the CSP nonce does not authorize).
+    // Fields carry data-pg-action; input+change are delegated on the builder root.
+    function handlePlaygroundFieldEvent(e) {
+      const target = e.target;
+      if (!target || !target.dataset) return;
+      const action = target.dataset.pgAction;
+      if (!action) return;
+      if (action === 'update-url-preview') {
+        window.updateUrlPreview();
+      } else if (action === 'update-body-domain') {
+        window.updateBodyDomainId();
+      } else if (action === 'update-body-fields') {
+        window.updateBodyFromFields();
+      }
+    }
+
     function updateEndpointForm(endpointId) {
       const endpoint = apiEndpoints.find(ep => ep.id === endpointId);
       if (!endpoint) {
@@ -10077,7 +10733,7 @@ export function dashboardHtml(csrfToken: string, nonce: string): string {
               param.name + ' ' + required + '</label>' +
               '<input type="text" id="path-' + param.name + '" placeholder="' + param.description + '" ' +
               'style="width: 100%; padding: 0.5rem; border: 1px solid var(--border-color); border-radius: 4px;" ' +
-              'oninput="updateUrlPreview()">' +
+              'data-pg-action="update-url-preview">' +
               '</div>';
           }).join('');
       } else {
@@ -10106,7 +10762,7 @@ export function dashboardHtml(csrfToken: string, nonce: string): string {
                 param.name + ' ' + required + '</label>' +
                 '<select id="query-' + param.name + '" ' +
                 'style="width: 100%; padding: 0.5rem; border: 1px solid var(--border-color); border-radius: 4px;" ' +
-                'onchange="updateUrlPreview()">' +
+                'data-pg-action="update-url-preview">' +
                 '<option value="">-- Select Domain --</option>' +
                 options +
                 '</select>' +
@@ -10119,7 +10775,7 @@ export function dashboardHtml(csrfToken: string, nonce: string): string {
               param.name + ' ' + required + '</label>' +
               '<input type="' + inputType + '" id="query-' + param.name + '" placeholder="' + param.description + '" ' +
               'style="width: 100%; padding: 0.5rem; border: 1px solid var(--border-color); border-radius: 4px;" ' +
-              'oninput="updateUrlPreview()">' +
+              'data-pg-action="update-url-preview">' +
               '</div>';
           }).join('');
       } else {
@@ -10145,7 +10801,7 @@ export function dashboardHtml(csrfToken: string, nonce: string): string {
           domainSelector.id = 'body-domain-selector';
           domainSelector.style.marginBottom = '0.5rem';
           domainSelector.innerHTML = '<label style="display: block; margin-bottom: 0.5rem; font-size: 0.875rem; color: var(--secondary-color);">Domain <span style="color: #dc3545;">*</span></label>' +
-            '<select id="body-domain-select" style="width: 100%; padding: 0.5rem; border: 1px solid var(--border-color); border-radius: 4px;" onchange="updateBodyDomainId()">' +
+            '<select id="body-domain-select" style="width: 100%; padding: 0.5rem; border: 1px solid var(--border-color); border-radius: 4px;" data-pg-action="update-body-domain">' +
             '<option value="">-- Select Domain --</option>' +
             filteredDomains.map(d => '<option value="' + d.id + '">' + d.domain_name + '</option>').join('') +
             '</select>';
@@ -10188,7 +10844,7 @@ export function dashboardHtml(csrfToken: string, nonce: string): string {
                 
                 let inputHtml = '';
                 if (param.type === 'boolean') {
-                  inputHtml = '<select id="' + inputId + '" style="width: 100%; padding: 0.5rem; border: 1px solid var(--border-color); border-radius: 4px;" onchange="updateBodyFromFields()">' +
+                  inputHtml = '<select id="' + inputId + '" style="width: 100%; padding: 0.5rem; border: 1px solid var(--border-color); border-radius: 4px;" data-pg-action="update-body-fields">' +
                     '<option value="">-- Select --</option>' +
                     '<option value="true">true</option>' +
                     '<option value="false">false</option>' +
@@ -10196,23 +10852,23 @@ export function dashboardHtml(csrfToken: string, nonce: string): string {
                 } else if (param.type === 'number') {
                   inputHtml = '<input type="number" id="' + inputId + '" placeholder="' + (param.description || param.name) + '" ' +
                     'style="width: 100%; padding: 0.5rem; border: 1px solid var(--border-color); border-radius: 4px;" ' +
-                    'oninput="updateBodyFromFields()">';
+                    'data-pg-action="update-body-fields">';
                 } else if (param.type === 'array') {
                   inputHtml = '<textarea id="' + inputId + '" placeholder="Enter JSON array, e.g., [&quot;item1&quot;, &quot;item2&quot;]" ' +
                     'style="width: 100%; padding: 0.5rem; border: 1px solid var(--border-color); border-radius: 4px; min-height: 60px; font-family: monospace; font-size: 0.875rem;" ' +
-                    'oninput="updateBodyFromFields()"></textarea>' +
+                    'data-pg-action="update-body-fields"></textarea>' +
                     '<small style="display: block; margin-top: 0.25rem; color: var(--secondary-color); font-size: 0.75rem;">Enter a valid JSON array</small>';
                 } else if (param.type === 'object') {
                   inputHtml = '<textarea id="' + inputId + '" placeholder="Enter JSON object, e.g., {&quot;key&quot;: &quot;value&quot;}" ' +
                     'style="width: 100%; padding: 0.5rem; border: 1px solid var(--border-color); border-radius: 4px; min-height: 80px; font-family: monospace; font-size: 0.875rem;" ' +
-                    'oninput="updateBodyFromFields()"></textarea>' +
+                    'data-pg-action="update-body-fields"></textarea>' +
                     '<small style="display: block; margin-top: 0.25rem; color: var(--secondary-color); font-size: 0.75rem;">Enter a valid JSON object</small>';
                 } else {
                   // String or default
                   const isUrl = param.name === 'destination_url' || param.name === 'url';
                   inputHtml = '<input type="' + (isUrl ? 'url' : 'text') + '" id="' + inputId + '" placeholder="' + (param.description || param.name) + '" ' +
                     'style="width: 100%; padding: 0.5rem; border: 1px solid var(--border-color); border-radius: 4px;" ' +
-                    'oninput="updateBodyFromFields()">';
+                    'data-pg-action="update-body-fields">';
                 }
                 
                 return '<div style="margin-bottom: 0.75rem;">' +
@@ -10257,7 +10913,15 @@ export function dashboardHtml(csrfToken: string, nonce: string): string {
       } else {
         fileDiv.style.display = 'none';
       }
-      
+
+      // Attach delegated live-preview listeners for the freshly-rendered fields
+      // (CSP-compliant replacement for inline oninput/onchange). remove+add keeps
+      // it idempotent across repeated updateEndpointForm() calls.
+      builder.removeEventListener('input', handlePlaygroundFieldEvent);
+      builder.removeEventListener('change', handlePlaygroundFieldEvent);
+      builder.addEventListener('input', handlePlaygroundFieldEvent);
+      builder.addEventListener('change', handlePlaygroundFieldEvent);
+
       updateSendButton();
     }
     
@@ -10735,6 +11399,13 @@ export function dashboardHtml(csrfToken: string, nonce: string): string {
       }
     }
     
+    function handleHistoryItemClick(e) {
+      const item = e.target.closest('.history-item');
+      if (!item || !item.dataset) return;
+      const historyId = item.dataset.historyId;
+      if (historyId) window.loadRequestFromHistory(historyId);
+    }
+
     function loadRequestHistory() {
       const historyList = document.getElementById('request-history-list');
       if (!historyList) return;
@@ -10753,15 +11424,19 @@ export function dashboardHtml(csrfToken: string, nonce: string): string {
           const timeStr = time.toLocaleString();
           const methodClass = item.method.toLowerCase();
           const endpointName = apiEndpoints.find(ep => ep.id === item.endpoint)?.name || item.endpoint;
-          
-          return '<div class="history-item" onclick="loadRequestFromHistory(' + JSON.stringify(item.id) + ')">' +
+
+          return '<div class="history-item" data-history-id="' + escapeAttr(item.id) + '">' +
             '<div style="display: flex; align-items: center; margin-bottom: 0.25rem;">' +
-            '<span class="history-method ' + methodClass + '">' + item.method + '</span>' +
-            '<span style="font-weight: 600;">' + endpointName + '</span>' +
+            '<span class="history-method ' + escapeAttr(methodClass) + '">' + escapeHtml(item.method) + '</span>' +
+            '<span style="font-weight: 600;">' + escapeHtml(endpointName) + '</span>' +
             '</div>' +
-            '<div class="history-time">' + timeStr + '</div>' +
+            '<div class="history-time">' + escapeHtml(timeStr) + '</div>' +
             '</div>';
         }).join('');
+
+        // Delegated click handler (CSP-compliant replacement for inline onclick)
+        historyList.removeEventListener('click', handleHistoryItemClick);
+        historyList.addEventListener('click', handleHistoryItemClick);
       } catch (e) {
         console.error('Failed to load request history:', e);
         historyList.innerHTML = '<p style="color: #dc3545; text-align: center; padding: 1rem;">Failed to load history</p>';
@@ -11717,7 +12392,7 @@ export function dashboardHtml(csrfToken: string, nonce: string): string {
         
         updateLinksByDestinationPagination(pagination);
       } catch (error) {
-        listDiv.innerHTML = '<p style="color: #dc3545;">Failed to load links: ' + error.message + '</p>';
+        listDiv.innerHTML = '<p style="color: #dc3545;">Failed to load links: ' + escapeHtml(error.message) + '</p>';
       }
     }
     
@@ -11729,19 +12404,33 @@ export function dashboardHtml(csrfToken: string, nonce: string): string {
         let html = '<div class="pagination-buttons">';
         
         // Previous button
-        html += '<button class="pagination-btn" ' + (linksByDestinationState.currentPage === 1 ? 'disabled' : '') + ' onclick="linksByDestinationState.currentPage--; loadLinksByDestination();">Previous</button>';
-        
+        html += '<button class="pagination-btn" data-page="' + (linksByDestinationState.currentPage - 1) + '" ' + (linksByDestinationState.currentPage === 1 ? 'disabled' : '') + '>Previous</button>';
+
         // Page numbers
         for (let i = 1; i <= Math.min(totalPages, 10); i++) {
-          html += '<button class="pagination-btn ' + (i === linksByDestinationState.currentPage ? 'active' : '') + '" onclick="linksByDestinationState.currentPage = ' + i + '; loadLinksByDestination();">' + i + '</button>';
+          html += '<button class="pagination-btn ' + (i === linksByDestinationState.currentPage ? 'active' : '') + '" data-page="' + i + '">' + i + '</button>';
         }
         
         // Next button
-        html += '<button class="pagination-btn" ' + (linksByDestinationState.currentPage >= totalPages ? 'disabled' : '') + ' onclick="linksByDestinationState.currentPage++; loadLinksByDestination();">Next</button>';
+        html += '<button class="pagination-btn" data-page="' + (linksByDestinationState.currentPage + 1) + '" ' + (linksByDestinationState.currentPage >= totalPages ? 'disabled' : '') + '>Next</button>';
         html += '</div>';
         controlsDiv.innerHTML = html;
+
+        // Delegated pagination handler (CSP-compliant replacement for inline onclick)
+        controlsDiv.removeEventListener('click', handleLinksByDestinationPageClick);
+        controlsDiv.addEventListener('click', handleLinksByDestinationPageClick);
       } else if (controlsDiv) {
         controlsDiv.innerHTML = '';
+      }
+    }
+
+    function handleLinksByDestinationPageClick(e) {
+      const btn = e.target.closest('.pagination-btn');
+      if (!btn || btn.disabled) return;
+      const page = parseInt(btn.getAttribute('data-page'), 10);
+      if (!isNaN(page)) {
+        linksByDestinationState.currentPage = page;
+        loadLinksByDestination();
       }
     }
     
@@ -11749,9 +12438,9 @@ export function dashboardHtml(csrfToken: string, nonce: string): string {
       try {
         // Show modal for bulk editing destination URL
         let html = '<div class="modal active" id="bulk-edit-destination-modal">';
-        html += '<div class="modal-content" style="max-width: 600px;">';
-        html += '<span class="close" id="close-bulk-edit-modal">&times;</span>';
-        html += '<h2>Bulk Edit Destination URL</h2>';
+        html += '<div class="modal-content" style="max-width: 600px;" role="dialog" aria-modal="true" aria-labelledby="bulk-edit-destination-modal-title">';
+        html += '<button type="button" class="close" id="close-bulk-edit-modal" aria-label="Close" style="background:none;border:none;padding:0;">&times;</button>';
+        html += '<h2 id="bulk-edit-destination-modal-title">Bulk Edit Destination URL</h2>';
         html += '<p style="margin-bottom: 1rem; color: var(--secondary-color);">Update destination URL for <strong>' + linkIds.length + '</strong> link' + (linkIds.length !== 1 ? 's' : '') + '</p>';
         html += '<div style="margin-bottom: 1rem;">';
         html += '<label style="display: block; margin-bottom: 0.5rem; font-weight: 500;">Current Destination URL:</label>';
@@ -11912,6 +12601,7 @@ export function dashboardHtml(csrfToken: string, nonce: string): string {
       }
       
       // Initialize all components
+      initModalA11y();
       initCreateLinkModal();
       initApiKeyModal();
       initAddDomainModal();
@@ -11993,6 +12683,7 @@ export function dashboardHtml(csrfToken: string, nonce: string): string {
         domainSelector.addEventListener('change', () => {
           loadTags();
           loadCategories();
+          if ((window.location.hash || '') === '#pixels') loadPixelsPage();
         });
       }
       
@@ -12649,6 +13340,14 @@ export function dashboardHtml(csrfToken: string, nonce: string): string {
     }
     
     // Extract slug from value using prefix filter
+    // Same slug extraction as the preview, so the import saves what the preview shows.
+    function prepareImportCell(header, cell) {
+      if (columnMapping[header] === 'slug' && slugPrefixFilter[header]) {
+        return extractSlugFromValue(cell, slugPrefixFilter[header]);
+      }
+      return cell;
+    }
+
     function extractSlugFromValue(value, prefix) {
       if (!value || !prefix) return value;
       
@@ -12890,7 +13589,9 @@ export function dashboardHtml(csrfToken: string, nonce: string): string {
           const totalRows = csvData.rows.length;
           const totalChunks = Math.ceil(totalRows / CHUNK_SIZE);
           
-          let successCount = 0;
+          let createdCount = 0;
+          let updatedCount = 0;
+          let skippedCount = 0;
           let errorCount = 0;
           let processedRows = 0;
           const allResults = [];
@@ -12908,7 +13609,8 @@ export function dashboardHtml(csrfToken: string, nonce: string): string {
             const headerLine = csvData.headers.join(delimiter);
             const chunkLines = chunkRows.map(row => {
               // Simple CSV escaping if needed (basic implementation)
-              return row.map(cell => {
+              return row.map((rawCell, cellIndex) => {
+                const cell = prepareImportCell(csvData.headers[cellIndex], rawCell);
                 const q = String.fromCharCode(34);
                 const newline = String.fromCharCode(10);
                 if (cell.includes(delimiter) || cell.includes(q) || cell.includes(newline)) {
@@ -12929,7 +13631,7 @@ const formData = new FormData();
 formData.append('file', chunkFile);
 formData.append('domain_id', domainId);
 formData.append('column_mapping', JSON.stringify(columnMapping));
-formData.append('slug_prefix_filter', JSON.stringify(slugPrefixFilter));
+formData.append('on_existing', document.getElementById('import-on-existing').value);
 formData.append('delimiter', delimiter);
 
 try {
@@ -12949,10 +13651,15 @@ try {
   }
 
   const result = await response.json();
-  successCount += result.data.success || 0;
+  createdCount += result.data.created || 0;
+  updatedCount += result.data.updated || 0;
+  skippedCount += result.data.skipped || 0;
   errorCount += result.data.errors || 0;
   if (result.data.results) {
-    allResults.push(...result.data.results);
+    allResults.push(...result.data.results.map(item => ({
+      ...item,
+      rowNum: item.row == null ? null : chunkIndex * CHUNK_SIZE + item.row + 1,
+    })));
   }
 
 } catch (error) {
@@ -12973,12 +13680,13 @@ progressBar.style.width = '100%';
 progressPercent.textContent = '100%';
 
 const total = totalRows;
+const successCount = createdCount + updatedCount;
 
 // Update progress text based on results
 if (errorCount === 0) {
-  progressText.textContent = 'Import completed successfully! ' + successCount + ' link(s) imported.';
+  progressText.textContent = 'Import completed successfully! ' + createdCount + ' created, ' + updatedCount + ' updated, ' + skippedCount + ' skipped.';
   progressBar.classList.add('success');
-} else if (successCount === 0) {
+} else if (successCount === 0 && skippedCount === 0) {
   progressText.textContent = 'Import failed. All ' + errorCount + ' row(s) had errors.';
   progressBar.classList.add('error');
 } else {
@@ -12988,13 +13696,17 @@ if (errorCount === 0) {
 
 // Show summary
 const importSummary = document.getElementById('import-summary');
-const successCountEl = document.getElementById('success-count');
+const createdCountEl = document.getElementById('created-count');
+const updatedCountEl = document.getElementById('updated-count');
+const skippedCountEl = document.getElementById('skipped-count');
 const errorCountEl = document.getElementById('error-count');
 const errorDetailsSection = document.getElementById('error-details-section');
 const errorList = document.getElementById('error-list');
 
 importSummary.style.display = 'block';
-successCountEl.textContent = successCount;
+createdCountEl.textContent = createdCount;
+updatedCountEl.textContent = updatedCount;
+skippedCountEl.textContent = skippedCount;
 errorCountEl.textContent = errorCount;
 
 // Show error details if there are errors
@@ -13002,10 +13714,10 @@ if (errorCount > 0) {
   errorDetailsSection.style.display = 'block';
   
   // Populate error list
-  const errorItems = allResults.filter(r => !r.success);
+  const errorItems = allResults.filter(r => r.action === 'error' || (r.action === undefined && !r.success));
   let errorHtml = '';
   errorItems.forEach((item, index) => {
-    const rowNum = item.row || (item.chunk !== undefined ? 'Chunk ' + (item.chunk + 1) : 'Unknown');
+    const rowNum = item.rowNum ?? (item.chunk !== undefined ? 'Chunk ' + (item.chunk + 1) : 'Unknown');
     const errorMsg = item.error || 'Unknown error';
     errorHtml += '<div class="error-item">';
     errorHtml += '<div class="error-row">Row ' + rowNum + '</div>';
@@ -13039,7 +13751,7 @@ if (errorCount > 0) {
     const nl = String.fromCharCode(10);
     let csvContent = 'Row,Error' + nl;
     errorItems.forEach(item => {
-      const rowNum = item.row || (item.chunk !== undefined ? 'Chunk ' + (item.chunk + 1) : 'Unknown');
+      const rowNum = item.rowNum ?? (item.chunk !== undefined ? 'Chunk ' + (item.chunk + 1) : 'Unknown');
       const errorMsg = (item.error || 'Unknown error').replace(/"/g, '""'); // Escape quotes
       csvContent += '"' + rowNum + '","' + errorMsg + '"' + nl;
     });
@@ -13078,7 +13790,7 @@ document.getElementById('progress-ok-btn').onclick = () => {
 
   // Show toast
   if (successCount > 0) {
-    showToast('Successfully imported ' + successCount + ' link(s)', 'success');
+    showToast('Import done: ' + createdCount + ' created, ' + updatedCount + ' updated, ' + skippedCount + ' skipped', 'success');
   }
 };
         } catch (error) {
@@ -13161,9 +13873,9 @@ function showQRCode(dataset) {
   // Create modal
   const modalHtml = 
     '<div class="modal active" id="qr-modal">' +
-    '  <div class="modal-content" style="max-width: 400px;">' +
-    '    <span class="close" id="qr-modal-close">&times;</span>' +
-    '    <h2>QR Code</h2>' +
+    '  <div class="modal-content" style="max-width: 400px;" role="dialog" aria-modal="true" aria-labelledby="qr-modal-title">' +
+    '    <button type="button" class="close" id="qr-modal-close" aria-label="Close" style="background:none;border:none;padding:0;">&times;</button>' +
+    '    <h2 id="qr-modal-title">QR Code</h2>' +
     '    <p style="margin-bottom: 1rem; word-break: break-all;">' + escapeHtml(shortUrl) + '</p>' +
     '    <div id="qrcode" style="display: flex; justify-content: center; margin: 1.5rem 0;"></div>' +
     '    <div style="display: flex; gap: 0.5rem; justify-content: center;">' +
@@ -14229,17 +14941,31 @@ function renderPaginatedTable(container, title, headers, data, tableId, pageSize
   if (totalPages > 1) {
     htmlParts.push([
       '<div class="pagination-controls">',
-        '<button class="btn btn-secondary btn-sm" onclick="changePage(&apos;' + tableId + '&apos;, -1)" ' + (currentPage === 1 ? 'disabled' : '') + '>Previous</button>',
+        '<button class="btn btn-secondary btn-sm analytics-page-btn" data-table-id="' + escapeAttr(tableId) + '" data-delta="-1" ' + (currentPage === 1 ? 'disabled' : '') + '>Previous</button>',
         '<span class="pagination-info">Page ' + currentPage + ' of ' + totalPages + '</span>',
-        '<button class="btn btn-secondary btn-sm" onclick="changePage(&apos;' + tableId + '&apos;, 1)" ' + (currentPage === totalPages ? 'disabled' : '') + '>Next</button>',
+        '<button class="btn btn-secondary btn-sm analytics-page-btn" data-table-id="' + escapeAttr(tableId) + '" data-delta="1" ' + (currentPage === totalPages ? 'disabled' : '') + '>Next</button>',
       '</div>'
     ].join(''));
   }
 
   container.innerHTML = htmlParts.join('');
 
+  // Delegated pagination handler (CSP-compliant replacement for inline onclick)
+  container.removeEventListener('click', handleAnalyticsPageClick);
+  container.addEventListener('click', handleAnalyticsPageClick);
+
   // Store data for re-rendering
   window['data_' + tableId] = { container, title, headers, data, pageSize };
+}
+
+function handleAnalyticsPageClick(e) {
+  const btn = e.target.closest('.analytics-page-btn');
+  if (!btn || btn.disabled) return;
+  const tableId = btn.getAttribute('data-table-id');
+  const delta = parseInt(btn.getAttribute('data-delta'), 10);
+  if (tableId && !isNaN(delta)) {
+    window.changePage(tableId, delta);
+  }
 }
 
 window.changePage = function (tableId, delta) {

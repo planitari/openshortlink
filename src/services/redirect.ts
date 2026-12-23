@@ -10,18 +10,23 @@
 import type { Env, Link, CachedLink, Domain } from '../types';
 import { getCachedLink, setCachedLink } from './cache';
 import { getLinkBySlug, incrementClickCount } from '../db/links';
-import { getGeoRedirects, getDeviceRedirects, getCityRedirects, getOsRedirects, type LinkGeoRedirect, type LinkDeviceRedirect, type LinkCityRedirect, type LinkOsRedirect } from '../db/linkRedirects';
+import { buildCachedLink } from './linkService';
 import { trackClick, parseUserAgent, extractUtmParams, hashIpAddress, formatDateForGrouping, extractReferrerDomain } from './analytics';
+import { isBot } from '../utils/bots';
+import { renderOgPreviewPage } from '../views/ogPreview';
+import { renderPixelInterstitial, pixelInterstitialCsp, isHttpUrl, generateNonce } from '../views/pixelInterstitial';
 
 /**
  * Merges query parameters from the request URL into the destination URL.
- * Request parameters override destination parameters if there are duplicates.
- * 
+ * Owner-configured destination parameters win: a request param is only copied
+ * over when the destination URL does NOT already define that key. This stops a
+ * visitor from overriding owner-set params (e.g. utm_source) via the query string.
+ *
  * @param destinationUrl - The destination URL to merge parameters into
  * @param requestUrl - The request URL containing parameters to merge
  * @returns The destination URL with merged query parameters
  */
-function mergeQueryParams(destinationUrl: string, requestUrl: URL): string {
+export function mergeQueryParams(destinationUrl: string, requestUrl: URL): string {
   try {
     // Parse the destination URL
     const destUrl = new URL(destinationUrl);
@@ -32,9 +37,12 @@ function mergeQueryParams(destinationUrl: string, requestUrl: URL): string {
       return destinationUrl;
     }
 
-    // Merge parameters: request parameters override destination parameters
+    // Merge parameters: only copy a request param when the destination does not
+    // already define that key, so owner-configured params are never overridden.
     requestParams.forEach((value, key) => {
-      destUrl.searchParams.set(key, value);
+      if (!destUrl.searchParams.has(key)) {
+        destUrl.searchParams.set(key, value);
+      }
     });
 
     return destUrl.toString();
@@ -51,7 +59,9 @@ export async function handleRedirect(
   request: Request,
   domain: Domain, // Accept domain object instead of just domain name
   slug: string,
-  executionCtx?: ExecutionContext,
+  // Only waitUntil is used. Hono's c.executionCtx and the Workers ExecutionContext both satisfy it
+  // (workers-types v5 made ExecutionContext generic, so hono's type no longer matches it exactly).
+  executionCtx?: Pick<ExecutionContext, 'waitUntil'>,
   matchedRoute?: string // New optional parameter for strict routing
 ): Promise<Response> {
   // DEBUG: Log IMMEDIATELY at the very start - this should always appear
@@ -103,67 +113,12 @@ export async function handleRedirect(
       return new Response('Link is not available', { status: 403 });
     }
 
-    // Always fetch all redirect rules from the DB on a (re)build. We deliberately
-    // do NOT reuse redirect data from a stale cache entry: an older entry may
-    // predate the city/os redirect feature and would silently drop those rules,
-    // serving the wrong destination. A stale rebuild is rare (once per old entry,
-    // then rewritten fresh), so the extra reads are negligible.
-    let geoRedirects: LinkGeoRedirect[];
-    let deviceRedirects: LinkDeviceRedirect[];
-    let cityRedirects: LinkCityRedirect[];
-    let osRedirects: LinkOsRedirect[];
-    [geoRedirects, deviceRedirects, cityRedirects, osRedirects] = await Promise.all([
-      getGeoRedirects(env, link.id),
-      getDeviceRedirects(env, link.id),
-      getCityRedirects(env, link.id),
-      getOsRedirects(env, link.id)
-    ]);
-
-    // Build complete cache object (with all required fields)
-    // Ensure link_id is always set (validated above, but double-check for safety)
-    const linkId = link.id;
-    if (!linkId) {
-      console.error('[REDIRECT] ❌ CRITICAL: link.id is missing after validation!', { domain: domain.domain_name, slug });
-      return new Response('Internal server error: Link data invalid', { status: 500 });
-    }
-
-    cached = {
-      destination_url: link.destination_url,
-      redirect_code: link.redirect_code,
-      status: link.status,
-      expires_at: link.expires_at,
-      password_hash: link.password_hash,
-      link_id: linkId, // Always include link_id (validated above)
-      geo_redirects:
-        geoRedirects.length > 0
-          ? Object.fromEntries(geoRedirects.map((r) => [r.country_code, r.destination_url]))
-          : undefined,
-      device_redirects:
-        deviceRedirects.length > 0
-          ? {
-            desktop: deviceRedirects.find((r) => r.device_type === 'desktop')?.destination_url,
-            mobile: deviceRedirects.find((r) => r.device_type === 'mobile')?.destination_url,
-            tablet: deviceRedirects.find((r) => r.device_type === 'tablet')?.destination_url,
-          }
-          : undefined,
-      city_redirects:
-        cityRedirects.length > 0
-          ? cityRedirects.map((r) => ({ city_name: r.city_name, destination_url: r.destination_url }))
-          : undefined,
-      os_redirects:
-        osRedirects.length > 0
-          ? {
-            android: osRedirects.find((r) => r.os === 'android')?.destination_url,
-            ios: osRedirects.find((r) => r.os === 'ios')?.destination_url,
-          }
-          : undefined,
-      route: link.metadata ? (() => {
-        try { return JSON.parse(link.metadata).route; } catch { return undefined; }
-      })() : undefined,
-      domain_routing_path: domain.routing_path,
-    };
+    // Always rebuild from the DB via the shared builder. We deliberately do NOT reuse
+    // data from a stale cache entry (it may predate newer per-link features), and we do
+    // NOT hand-build the object here: a second copy of the builder already drifted once
+    // (og_meta was missing from it, so previews vanished after a cache eviction).
+    cached = await buildCachedLink(env, link, domain);
     await setCachedLink(env, domain.domain_name, slug, cached);
-    // DEBUG: console.log('[REDIRECT] Cache updated with all required fields, link_id:', linkId);
   }
 
   // Check if link is expired (from cache)
@@ -171,6 +126,13 @@ export async function handleRedirect(
   // We need to compare seconds with seconds
   if (cached.expires_at && cached.expires_at < Math.floor(Date.now() / 1000)) {
     return new Response('Link has expired', { status: 410 });
+  }
+
+  // Check link status (from cache) — a disabled/archived link may still be cached
+  // (the cache entry is rewritten, not deleted, on a status-changing PUT). Mirror the
+  // cache-MISS path so non-active links stop redirecting instead of serving forever.
+  if (cached.status !== 'active') {
+    return new Response('Link is not available', { status: 403 });
   }
 
   // Strict Routing Check (performed AFTER cache retrieval to ensure it applies to cached links too)
@@ -206,6 +168,30 @@ export async function handleRedirect(
         }
       }
     }
+  }
+
+  // Social crawler + OG meta configured -> serve a rich preview page instead of a bare
+  // redirect. Done BEFORE click tracking + destination resolution so that crawler
+  // preview fetches (often several per social share) are NOT counted as clicks.
+  // Humans, and crawlers on links without og_meta, fall through to the normal redirect.
+  const ogUserAgent = request.headers.get('user-agent') || '';
+  if (cached.og_meta && isBot(ogUserAgent)) {
+    // og:url is the SHORT link itself (query stripped) so the preview is attributed
+    // to the short URL, not the destination — and the page does NOT auto-redirect,
+    // so scrapers read our tags instead of following through to the destination.
+    const shortUrl = new URL(request.url);
+    shortUrl.search = '';
+    return new Response(renderOgPreviewPage(cached.og_meta, shortUrl.toString()), {
+      status: 200,
+      headers: {
+        'Content-Type': 'text/html; charset=utf-8',
+        // The 200-preview-vs-301-redirect choice depends on the User-Agent (bot check),
+        // so shared caches MUST key on it — otherwise a cached preview could be served
+        // to a human, or a cached redirect to a crawler (cache poisoning).
+        'Cache-Control': 'public, max-age=300',
+        'Vary': 'User-Agent',
+      },
+    });
   }
 
   // Resolve destination URL based on geo/device
@@ -257,6 +243,26 @@ export async function handleRedirect(
 
   // DEBUG: console.log('[REDIRECT] Returning redirect response to:', finalDestinationUrl);
 
+  // Pixels configured + a real human -> serve an interstitial that fires the pixels, then
+  // JS-redirects. Bots skip it (no point firing pixels for a crawler). Only for http(s)
+  // destinations: z.string().url() accepts javascript:/data:, which a 301 Location never
+  // executes but location.replace() would — on this (possibly dashboard-shared) origin.
+  if (cached.pixels && cached.pixels.length > 0 && !isBot(ogUserAgent) && isHttpUrl(finalDestinationUrl)) {
+    const nonce = generateNonce();
+    return new Response(renderPixelInterstitial(cached.pixels, finalDestinationUrl, nonce), {
+      status: 200,
+      headers: {
+        'Content-Type': 'text/html; charset=utf-8',
+        // Per-visitor page; never cache it anywhere.
+        'Cache-Control': 'private, no-store, max-age=0',
+        // Own CSP: the default one (script-src 'self', connect-src 'self') would block the
+        // pixel loaders and beacons. securityHeaders keeps a CSP the response already set.
+        'Content-Security-Policy': pixelInterstitialCsp(nonce),
+        'Vary': 'User-Agent',
+      },
+    });
+  }
+
   // Create redirect response with cache control headers
   // We need to create a new Response because Response.redirect() returns an immutable response
   const redirectCode = cached.redirect_code as 301 | 302 | 307 | 308;
@@ -265,7 +271,15 @@ export async function handleRedirect(
   // 301/308 are permanent → cache long (1 year)
   // 302/307 are temporary → cache short (1 hour)
   const isPermanent = redirectCode === 301 || redirectCode === 308;
-  const cacheMaxAge = isPermanent ? 31536000 : 3600; // 1 year for permanent, 1 hour for temporary
+  // Links that carry ANY per-visitor redirect rule (geo/city/os/device) must not be
+  // frozen in the browser for a year: a rule/destination edit would never reach a
+  // returning visitor, and the same cached Location could be replayed regardless of
+  // the visitor's new geo/device. Cap those to a short max-age and drop `immutable`
+  // so edits propagate. Rule-free links keep the long permanent-redirect cache.
+  const hasRules = !!(cached.geo_redirects || cached.city_redirects || cached.os_redirects || cached.device_redirects);
+  const cacheMaxAge = isPermanent
+    ? (hasRules ? 300 : 31536000) // 5 min for rule-bearing permanent redirects, else 1 year
+    : 3600; // 1 hour for temporary
   // Geo (country) and city redirects are resolved from request.cf, which cannot
   // participate in a Vary header — so a shared cache could replay one visitor's
   // geo-specific destination to visitors elsewhere. Mark those responses `private`
@@ -273,7 +287,7 @@ export async function handleRedirect(
   // so they can safely remain `public`.
   const geoVariant = !!(cached.geo_redirects || cached.city_redirects);
   const cacheScope = geoVariant ? 'private' : 'public';
-  const cacheControl = isPermanent
+  const cacheControl = (isPermanent && !hasRules)
     ? `${cacheScope}, max-age=${cacheMaxAge}, immutable`
     : `${cacheScope}, max-age=${cacheMaxAge}`;
 
@@ -316,7 +330,10 @@ export function extractGeoFromRequest(request: Request): { country: string; city
  * vary on CF-IPCity so cities don't share each other's cached destination.
  */
 export function buildVaryHeader(cached: CachedLink): string | undefined {
-  if (!(cached.geo_redirects || cached.device_redirects || cached.city_redirects || cached.os_redirects)) {
+  // og_meta / pixels included: crawlers and humans get different responses (200 preview vs
+  // 301, or 301 vs 200 interstitial), so the redirect must vary on User-Agent to keep shared
+  // caches from crossing them.
+  if (!(cached.geo_redirects || cached.device_redirects || cached.city_redirects || cached.os_redirects || cached.og_meta || cached.pixels)) {
     return undefined;
   }
   const varyValues = ['Accept-Language', 'CF-IPCountry', 'User-Agent'];
@@ -331,9 +348,13 @@ export function buildVaryHeader(cached: CachedLink): string | undefined {
  * Priority: City > Country > OS > Device > Default URL
  */
 export function resolveDestinationUrl(cached: CachedLink, request: Request): string {
-  const geo = extractGeoFromRequest(request);
-  const country = geo.country.toUpperCase();
-  const city = geo.city.toLowerCase();
+  // For RULE MATCHING trust ONLY Cloudflare-populated request.cf values — never the
+  // client-supplied cf-ipcountry/cf-ipcity headers (which a visitor can forge to pick
+  // which destination they are served). The header fallback in extractGeoFromRequest
+  // stays for analytics logging only.
+  const cf = (request as { cf?: { city?: string; country?: string } }).cf;
+  const country = (cf?.country || '').toUpperCase();
+  const city = (cf?.city || '').toLowerCase();
 
   // Extract device type and OS from user-agent
   const userAgent = request.headers.get('user-agent') || '';
@@ -387,6 +408,14 @@ async function trackClickAsync(
     // Extract metadata from request
     const url = new URL(request.url);
     const userAgent = request.headers.get('user-agent') || '';
+
+    // Bots/crawlers must not count as clicks. trackClick already drops bots from
+    // Analytics Engine, but incrementClickCount would still bump links.click_count —
+    // gate the whole tracking path so the dashboard count matches analytics.
+    if (isBot(userAgent)) {
+      return;
+    }
+
     const referrer = request.headers.get('referer') || request.headers.get('referrer') || '';
     const geo = extractGeoFromRequest(request);
     const cfCountry = geo.country || 'unknown';
@@ -406,37 +435,39 @@ async function trackClickAsync(
     const referrerDomain = extractReferrerDomain(referrer);
 
     // Track click to Analytics Engine only
-    // Aggregation to D1 happens in background scheduled job for data ≥ 90 days old
-    await trackClick(env, {
-      timestamp,
-      link_id: linkId,
-      domain,
-      slug,
-      destination_url: destinationUrl,
-      country: cfCountry,
-      city: cfCity,
-      user_agent: userAgent,
-      referrer,
-      ip_address: hashedIp,
-      device_type,
-      browser,
-      os,
-      utm_source,
-      utm_medium,
-      utm_campaign,
-      gclid,
-      fbclid,
-      msclkid,
-      ttclid,
-      li_fat_id,
-      twclid,
-      custom_param1,
-      custom_param2,
-      custom_param3,
-    });
-
-    // Increment click count (async)
-    await incrementClickCount(env, linkId);
+    // Aggregation to D1 happens in background scheduled job for data ≥ 90 days old.
+    // trackClick and incrementClickCount are independent — run them concurrently.
+    await Promise.all([
+      trackClick(env, {
+        timestamp,
+        link_id: linkId,
+        domain,
+        slug,
+        destination_url: destinationUrl,
+        country: cfCountry,
+        city: cfCity,
+        user_agent: userAgent,
+        referrer,
+        ip_address: hashedIp,
+        device_type,
+        browser,
+        os,
+        utm_source,
+        utm_medium,
+        utm_campaign,
+        gclid,
+        fbclid,
+        msclkid,
+        ttclid,
+        li_fat_id,
+        twclid,
+        custom_param1,
+        custom_param2,
+        custom_param3,
+      }),
+      // Increment click count (async)
+      incrementClickCount(env, linkId),
+    ]);
   } catch (error) {
     // Enhanced error logging with full context
     const errorDetails = {

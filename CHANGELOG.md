@@ -4,6 +4,115 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## [0.11.2] - 2026-12-14
+
+### Fixed
+- **`npm install` failed on a fresh clone** with `ERESOLVE could not resolve`. Recent `wrangler` 4.x releases require `@cloudflare/workers-types` v5, while this project still asked for v4. The project now uses `@cloudflare/workers-types` `^5.20261129.1`. It only provides type definitions, so the deployed worker is unchanged. Existing installs that already work need no action; if `npm install` failed for you, pull and run it again.
+
+---
+
+## [0.11.1] - 2026-12-14
+
+Security fix. Recommended for everyone on 0.11.0 or earlier. No migration and no configuration change: pull and redeploy.
+
+### Security
+- **Stored HTML injection through tag names (GHSA-7wjv-7pmj-9c86, medium).** A tag name was written into the Links page tag filter without escaping, so any account allowed to manage tags could plant HTML (for example a fake "re-enter your password" form) that showed up for every other user of the same domain, including owners and admins. Tag names are now escaped there, like everywhere else. The search term in the API key picker's "no match" row is now escaped too.
+- **The default Content-Security-Policy now includes `form-action 'self'`.** `form-action` does not fall back to `default-src`, so before this an injected form could post to another site. Forms on the dashboard and login pages only submit to the same origin, so nothing changes for normal use.
+
+### Fixed
+- **Social Media Meta "Fetch from URL" cut titles at the first apostrophe** (`content="It's here"` became `It`) (#27). Values now run to the quote they opened with, a `>` inside a value no longer cuts it, and numeric entities (`&#8217;`, `&#x2014;`) and common named ones (`&mdash;`, `&rsquo;`, `&hellip;` …) are decoded. Pages that are not UTF-8 are still read as UTF-8.
+
+---
+
+## [0.11.0] - 2026-10-07
+
+### ⚠️ Behaviour changes to check before upgrading
+- **CSV import: an existing slug is now skipped by default, not reported as an error.** New `on_existing` field: `skip` (default) / `error` / `update`. In `skip` mode the row is left untouched and counted as `skipped` with `success: true`. **Scripts that detected duplicates through `errors > 0` or a row's `success: false` must send `on_existing=error`** to keep the old behaviour. Nothing is ever overwritten unless you send `on_existing=update`.
+- **CSV import summary:** `data.success` now counts `created + updated + skipped` (it used to count created links only). Use the new `created`, `updated` and `skipped` counts; each result row carries `action` (`created` / `updated` / `skipped` / `error`).
+- **Bulk (`POST /links/bulk`):** at most 100 entries per request (both formats); an unknown or missing `action`, empty `updates`, or `updates` with only unrecognised fields now return 400.
+
+### Added
+- **Retargeting pixel library**: per-domain pixel library managed on a new Pixels page (`/pixels` API), a pixel picker on links (`pixel_ids`), default pixels per domain (applied on link create and CSV import when `pixel_ids` is not sent), and a redirect interstitial that fires the pixels (served with a nonce-based CSP). Links without pixels redirect exactly as before. Link responses include `pixels`.
+- **CSV import `on_existing`** (see above). In `update` mode blank cells leave the existing value unchanged and tags in a non-blank cell replace the link's tags. Each row is written atomically.
+- **Bulk `items` format**: `POST /links/bulk` accepts an `items` array where each item targets a link by `id` or by `domain_id` + `slug`, with per-item `updates`. Delete by slug is supported. The new format returns `{index, id, slug, success, error?}` per item; the legacy `link_ids` format is unchanged apart from the limits above.
+
+### Fixed
+- Editing a link (`PUT /links/:id` or bulk update) no longer resets its `redirect_code` to 301 when `redirect_code` is not sent. Links already reset by earlier versions keep 301.
+- MFA sign-in and `/auth/refresh` now set both the `session_token` and `refresh_token` cookies (only the last one was kept), and logout clears both. The dashboard was unaffected (it sends its token as a header).
+- Importing a slug that belongs to a deleted link gives a clear message ("restore or hard-delete it first") instead of a database error.
+- Dashboard: checkbox layout, red danger buttons, a single domain-selector handler, import preview/slug-prefix consistency, and true CSV row numbers in import errors.
+
+### Changed
+- Bulk destination URLs are validated (normalized and checked for redirect loops); bulk titles/descriptions are sanitized like single-link edits.
+- Bulk and import updates invalidate the link cache instead of rebuilding it (the next click rebuilds it).
+- Static asset version bumped to `v5`.
+
+### Upgrade notes
+- New DB migration `0023_add_pixel_library.sql` (adds `pixel_library` and `link_pixels`; no existing data is changed). **Deploy with `npm run deploy`** (runs migrations). With `npm run deploy:only` the new code fails on link reads and cache-miss redirects until the migration is applied.
+- Added a regression test for cross-domain access in bulk and import (GHSA-9f2c-cqrr-gcqp).
+
+---
+
+## [0.10.2] - 2026-10-07
+
+Follow-up to 0.10.1: safer MFA recovery and clearer upgrade notes. Recommended for everyone on 0.10.1.
+
+### Fixed
+- **MFA no longer fails with a server error when `SETUP_TOKEN` was changed or removed.** Since 0.10.1, MFA secrets are encrypted with `SETUP_TOKEN`; if it later changes, login now answers with a clear message instead of a 500. **Backup codes keep working** in that case, and **Settings → Disable MFA** now accepts your account password as well as an MFA code (the API already did).
+- **Password change**: the dashboard now explains that your sessions (including the current one) were signed out and sends you to the sign-in page, instead of showing "success" and then logging you out on the next click.
+
+### Added
+- **Admin MFA reset**: `POST /users/:id/mfa/reset` (admin/owner) and a **Reset MFA** button in Users. Clears the user's MFA so they can sign in with their password and enrol again. Not for your own account (use Settings → Disable MFA); only an owner can reset another owner. Logged in the audit log.
+- `DEPLOYMENT.md`: **keep `SETUP_TOKEN` after setup once users have MFA**, and how to recover if it was changed (backup code, admin reset, or a D1 command for a locked-out sole owner).
+
+### Changed in 0.10.1 (upgrade notes that were missing from that release)
+- `DELETE /domains/:id` now only **deactivates** (idempotent). It used to toggle; re-activate with `PUT /domains/:id` `{ "status": "active" }`.
+- `POST /auth/token` returns 404 when `ENVIRONMENT = "production"`. Use `/auth/login` and `/auth/refresh`.
+- `POST /auth/mfa/disable` requires `mfa_code` or `password` in the body.
+- `POST /auth/mfa/verify` is rate-limited (5/min per IP) and a temporary MFA token is revoked after 5 failed attempts.
+- Global tags/categories (no `domain_id`) can only be created, edited or deleted by admins/owners.
+- `redirect_code` on link create/update accepts only 301, 302, 307, 308. Existing links stored with another code keep redirecting.
+- Changing your password signs out the current session and every other session created on 0.10.1 or later. Sessions created before upgrading to 0.10.1 carry no issue time and stay valid until they expire (up to 7 days).
+- Bot traffic no longer increments click counts; city/country rules use `request.cf` only (client `cf-*` headers are ignored).
+- Password hashes and new API keys use a versioned format (upgraded on next login). Rolling back to 0.10.0 or earlier after upgrading makes those users/keys unable to authenticate.
+
+---
+
+## [0.10.1] - 2026-10-07
+
+Security release. **All deployments should upgrade.**
+
+### Security
+- **Cross-domain authorization in bulk operations (GHSA-9f2c-cqrr-gcqp):** `POST /links/bulk` now checks, per link, that a session user can access the link's domain (as the single-link routes already did). Previously a user with `edit_links` could update or delete links on domains they had no access to. Reported by @furkan-arslan-sec.
+- **Cross-domain authorization in CSV import:** `POST /links/import` now returns 403 unless the session user can access the target domain, or the API key's `domain_ids` include it.
+- Stored XSS fixes in the audit log and analytics overview; inline event handlers replaced with delegated listeners (CSP-compatible).
+- MFA: rate limit + lockout on verification, a valid code is required to disable MFA, backup codes are hashed, and the MFA secret is encrypted at rest with `SETUP_TOKEN` (when set). **Changing `SETUP_TOKEN` after upgrading makes MFA secrets enrolled afterwards unreadable** — affected users must re-enrol.
+- Sessions are revoked on password change; constant-time setup-token comparison; `/auth/setup-auto` requires `SETUP_TOKEN` and is rate limited; `/auth/token` is disabled in production.
+- SSRF guard rejects encoded IP literals; global tags/categories are admin-only.
+- Password hashes use a versioned format and are upgraded on next login (legacy hashes keep working).
+- A Content-Security-Policy already set on a response is no longer overwritten.
+
+### Fixed
+- Disabled links stop redirecting (including cached entries); bots no longer inflate click counts; tablet user-agent detection; city/country matching uses `request.cf` only (not client-supplied headers).
+- `redirect_code` restricted to 301/302/307/308; route matching respects path-segment boundaries.
+- CSV parser rewrite; import refuses inactive domains and redirect loops.
+- Analytics D1 aggregation fixes (cron boundary, source split, catch-up, sample-adjusted counts, dedup); hard-delete cascades to analytics rows.
+
+### Upgrade notes
+- New DB migration `0022_normalize_analytics_null_dimensions.sql` (data repair only) — run `npm run db:migrate` (included in `npm run deploy`).
+- Optional new variable `ALLOWED_ORIGINS` (comma-separated CORS allowlist); unset keeps the previous behaviour.
+
+---
+
+## [0.10.0] - 2026-06-22
+
+### Added
+- **Social Media Meta (Open Graph)**: each link can carry custom Open Graph / Twitter Card tags (title, description, image, type, card). When a social crawler (Facebook, X, LinkedIn, Slack, Discord, WhatsApp, …) scrapes the short URL, the worker serves a preview page built from those tags; human visitors are redirected normally (301). Configured per link in the dashboard.
+- **"Fetch from destination URL"**: a dashboard button that scrapes the destination's existing OG/Twitter tags and pre-fills the fields (only blank fields, so manual edits win). SSRF-guarded (blocks private/loopback/link-local/cloud-metadata hosts), 8s timeout, HTML-only, bounded read.
+- DB migration `0021_add_og_meta.sql` — adds the `link_og_meta` table (one row per link, `UNIQUE(link_id)`, `ON DELETE CASCADE`).
+
+---
+
 ## [0.9.2] - 2026-06-22
 
 ### Security
